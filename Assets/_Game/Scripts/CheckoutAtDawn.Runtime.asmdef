@@ -1,0 +1,22 @@
+{
+  "name": "CheckoutAtDawn.Runtime",
+  "rootNamespace": "CheckoutAtDawn",
+  "references": [
+    "Unity.InputSystem",
+    "Unity.AI.Navigation",
+    "Unity.ugui",
+    "Unity.Netcode.Runtime",
+    "Unity.Collections",
+    "Unity.Transport",
+    "Facepunch Transport for Netcode for GameObjects"
+  ],
+  "includePlatforms": [],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}

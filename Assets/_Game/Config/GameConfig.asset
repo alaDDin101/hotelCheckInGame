@@ -1,0 +1,237 @@
+%YAML 1.1
+%TAG !u! tag:unity3d.com,2011:
+--- !u!114 &11400000
+MonoBehaviour:
+  m_ObjectHideFlags: 0
+  m_CorrespondingSourceObject: {fileID: 0}
+  m_PrefabInstance: {fileID: 0}
+  m_PrefabAsset: {fileID: 0}
+  m_GameObject: {fileID: 0}
+  m_Enabled: 1
+  m_EditorHideFlags: 0
+  m_Script: {fileID: 11500000, guid: a0f0932eebfd0564f9eb4923402a9f33, type: 3}
+  m_Name: GameConfig
+  m_EditorClassIdentifier: CheckoutAtDawn.Runtime::CheckoutAtDawn.Core.GameConfig
+  night:
+    seconds: 480
+    arrivalWindow: 240
+    lastRequestAt: 450
+    eventAt: 200
+  players:
+  - count: 1
+    guests: 0300000004000000040000000500000005000000i
+    rent: 6e000000a0000000b4000000e6000000f0000000i
+    cooldown: 110
+  - count: 2
+    guests: 0400000005000000050000000600000006000000i
+    rent: aa000000e6000000040100005401000068010000i
+    cooldown: 70
+  - count: 3
+    guests: 0500000006000000060000000700000007000000i
+    rent: e60000003601000054010000ae010000cc010000i
+    cooldown: 55
+  - count: 4
+    guests: 0600000007000000070000000800000008000000i
+    rent: 2c01000086010000ae010000080200003a020000i
+    cooldown: 45
+  requests:
+    patience:
+    - 75
+    - 70
+    - 65
+    - 60
+    - 55
+    tip: 10
+    fastTip: 15
+    fastRemaining: 0.4
+    firstDelay: 20
+  desk:
+    patience: 45
+    tip: 10
+    checkInHold: 2
+  money:
+    roomFee: 30
+    damage: 25
+    knockdownFine: 20
+    phone: 20
+  anger:
+    max: 100
+    decay: 2
+    decayDelay: 5
+    onDone: -20
+    onExpired: 50
+    rampageSeconds: 20
+    after: 50
+  speeds:
+    walk: 3.5
+    sprint: 5.5
+    crouch: 1.8
+    guest: 2
+    rampage: 4.5
+    ghost: 0.8
+    werewolfPace: 1
+  noise:
+    whisper: 3
+    talk: 8
+    shout: 20
+    sprint: 6
+    landing: 6
+    drop: 10
+    throwLand: 14
+    doorFactor: 0.5
+    eventInterval: 1
+  knockdown:
+    soloRespawn: 15
+    soloLimit: 3
+    reviveHold: 3
+    teamRespawn: 30
+  voice:
+    talkWindow: 10
+    whisperFloor: 6
+    calibrateSeconds: 3
+    range: 20
+    packetSeconds: 0.1
+    offlineRate: 8000
+  items:
+    bloodJuiceHold: 1
+    bandageHold: 1
+    pillowHold: 1
+    candleLightHold: 2
+    chewToyHold: 3
+    musicBoxHold: 3
+    curtainsHold: 2
+    rawSteakHold: 1
+    steakCook: 10
+    steakBurn: 25
+    maxInWorld: 3
+  shop:
+    seconds: 60
+    tea: 30
+    dndSign: 25
+    teaMax: 3
+    softShoes: 80
+    espresso: 90
+    masterKey: 100
+    belt: 120
+    paddedDoors: 150
+    dndSeconds: 60
+    espressoRegen: 22
+    softShoeSprint: 3
+  cards:
+    generousTipMult: 1.25
+    generousAngerMult: 1.25
+    nightOwlsPatienceAdd: 10
+    nightOwlsRoomFeeAdd: -8
+    energySprint: 6.2
+    energyDrain: 25
+    carpetsStepDropMult: 0.5
+    carpetsWalk: 3.2
+    expressDeskTip: 20
+    expressDeskPatience: 25
+    fullHouseRoomFeeAdd: 5
+    fullHouseGuestAdd: 1
+    fullHouseGuestMax: 8
+    calmDecay: 4
+    calmTip: 8
+    calmFastTip: 12
+    insuranceDamage: 0
+    insuranceRampageSeconds: 30
+  run:
+    cardChoices: 3
+    voteSeconds: 15
+    introSeconds: 4
+    bootSeconds: 2
+    blackoutSeconds: 60
+    fuseHold: 4
+    phoneRing: 15
+    phoneHold: 2
+    reviveHold: 3
+  player:
+    eyeHeight: 1.6
+    crouchEyeHeight: 1
+    fov: 80
+    fovMin: 60
+    fovMax: 100
+    interactRange: 2.2
+    jumpHeight: 0.6
+    gravity: -18
+    capsuleHeight: 1.7
+    capsuleRadius: 0.28
+    crouchHeight: 1.1
+    mouseSensitivity: 0.12
+    staminaMax: 100
+    staminaDrain: 20
+    staminaRegen: 15
+    staminaRegenDelay: 1
+    staminaUnlock: 25
+    throwChargeSeconds: 1
+    throwSpeedMin: 4
+    throwSpeedMax: 12
+    throwStagger: 0.5
+    handSlots: 1
+    pocketSlots: 2
+    pingSeconds: 3
+    stepSeconds: 0.42
+    voiceDefaultDbfs: -22
+  hotel:
+    floorGap: 3.5
+    wallHeight: 3.2
+    wallThickness: 0.2
+    doorWidth: 1.4
+    openingWidth: 2
+    minX: 0
+    maxX: 32
+    minZ: 0
+    maxZ: 20
+    stairMinX: -4
+    stairMaxX: 36
+    upperCorridorMinZ: 8.5
+    upperCorridorMaxZ: 11.5
+  vampire:
+    id: vampire
+    night: 1
+    requests:
+    - bloodJuice
+    - curtains
+    perSecond: 25
+    cone: 30
+    range: 8
+    perNoise: 0
+    perTouch: 0
+    immunity: 0
+  mummy:
+    id: mummy
+    night: 1
+    requests:
+    - bandage
+    - pillow
+    perSecond: 0
+    cone: 0
+    range: 0
+    perNoise: 20
+    perTouch: 0
+    immunity: 0
+  werewolf:
+    id: werewolf
+    night: 2
+    requests:
+    - cookedSteak
+    - chewToy
+    perSecond: 30
+    cone: 0
+    range: 8
+    perNoise: 0
+    perTouch: 0
+    immunity: 0
+  ghost:
+    id: ghost
+    night: 3
+    requests:
+    - litCandle
+    - musicBox
+    perSecond: 0
+    cone: 0
+    range: 0
+    perNoise: 0
+    perTouch: 50
+    immunity: 2

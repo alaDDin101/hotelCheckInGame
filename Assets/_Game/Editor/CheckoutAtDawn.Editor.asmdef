@@ -1,0 +1,23 @@
+{
+  "name": "CheckoutAtDawn.Editor",
+  "rootNamespace": "CheckoutAtDawn.Editor",
+  "references": [
+    "CheckoutAtDawn.Runtime",
+    "Unity.AI.Navigation",
+    "Unity.InputSystem",
+    "Unity.Netcode.Runtime",
+    "UnityEditor.TestRunner",
+    "UnityEngine.TestRunner"
+  ],
+  "includePlatforms": [
+    "Editor"
+  ],
+  "excludePlatforms": [],
+  "allowUnsafeCode": false,
+  "overrideReferences": false,
+  "precompiledReferences": [],
+  "autoReferenced": true,
+  "defineConstraints": [],
+  "versionDefines": [],
+  "noEngineReferences": false
+}
