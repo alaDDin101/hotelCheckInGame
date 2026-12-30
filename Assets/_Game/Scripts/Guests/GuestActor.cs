@@ -220,7 +220,7 @@ namespace CheckoutAtDawn.Guests
 
             if (Phase == GuestPhase.WaitingAtDesk)
             {
-                night.CompleteLedger();
+                night.CompleteLedger(this);
                 return;
             }
 
@@ -321,6 +321,7 @@ namespace CheckoutAtDawn.Guests
                     agent.speed = cfg.speeds.rampage;
                 }
 
+                night.NotifyGuestLeftDesk(this);
                 night.NotifyRampageStarted(this);
             }
         }
@@ -580,6 +581,11 @@ namespace CheckoutAtDawn.Guests
             RequestMax = RequestRules.PatienceForNight(cfg.requests.patience, night.NightIndex) + RunModifiers.PatienceAdd;
             RequestRemaining = RequestMax;
             night.NotifyRequestStarted(this);
+            if (string.IsNullOrEmpty(ActiveRequest))
+            {
+                return;
+            }
+
             CheckoutAtDawn.UI.AudioDirector.Instance?.Play("request");
             CheckoutAtDawn.UI.AudioDirector.Instance?.Play(TypeId);
             CheckoutAtDawn.UI.SubtitleBus.Show(TypeId + " " + CheckoutAtDawn.Core.Loc.T("guest.asks") + " " + CheckoutAtDawn.Core.Loc.ItemFor(ActiveRequest));
@@ -669,7 +675,14 @@ namespace CheckoutAtDawn.Guests
             var col = ring.GetComponent<Collider>();
             if (col != null)
             {
-                Destroy(col);
+                if (Application.isPlaying)
+                {
+                    Destroy(col);
+                }
+                else
+                {
+                    DestroyImmediate(col);
+                }
             }
 
             angerRing = ring.transform;

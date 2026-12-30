@@ -7,6 +7,17 @@ namespace CheckoutAtDawn.Core.Rules
             return price >= 0 && wallet >= price && stock != 0;
         }
 
+        public static bool TryBuy(ref int wallet, int price, int stock)
+        {
+            if (!CanBuy(wallet, price, stock))
+            {
+                return false;
+            }
+
+            wallet -= price;
+            return true;
+        }
+
         public static int TeaStockAfterBuy(int stock, int teaMax)
         {
             if (stock <= 0)

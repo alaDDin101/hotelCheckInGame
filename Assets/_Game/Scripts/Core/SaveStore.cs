@@ -49,6 +49,8 @@ namespace CheckoutAtDawn.Core
 
     public static class SaveStore
     {
+        static SaveData cached;
+
         public static string PathName
         {
             get { return Path.Combine(Application.persistentDataPath, "checkout-at-dawn.json"); }
@@ -56,6 +58,11 @@ namespace CheckoutAtDawn.Core
 
         public static SaveData Load()
         {
+            if (cached != null)
+            {
+                return cached;
+            }
+
             try
             {
                 if (File.Exists(PathName))
@@ -63,7 +70,8 @@ namespace CheckoutAtDawn.Core
                     var data = JsonUtility.FromJson<SaveData>(File.ReadAllText(PathName));
                     if (data != null)
                     {
-                        return Normalize(data);
+                        cached = Normalize(data);
+                        return cached;
                     }
                 }
 
@@ -73,7 +81,8 @@ namespace CheckoutAtDawn.Core
                     var data = JsonUtility.FromJson<SaveData>(cloud);
                     if (data != null)
                     {
-                        return Normalize(data);
+                        cached = Normalize(data);
+                        return cached;
                     }
                 }
             }
@@ -82,7 +91,8 @@ namespace CheckoutAtDawn.Core
                 Debug.LogWarning("Save load failed: " + e.Message);
             }
 
-            return new SaveData();
+            cached = new SaveData();
+            return cached;
         }
 
         public static void Write(SaveData data)
@@ -94,12 +104,15 @@ namespace CheckoutAtDawn.Core
 
             try
             {
-                var json = JsonUtility.ToJson(Normalize(data), true);
+                var normalized = Normalize(data);
+                var json = JsonUtility.ToJson(normalized, true);
                 File.WriteAllText(PathName, json);
                 CheckoutAtDawn.Net.FakeSteam.WriteCloud(json);
+                cached = normalized;
             }
             catch (Exception e)
             {
+                cached = null;
                 Debug.LogWarning("Save write failed: " + e.Message);
             }
         }

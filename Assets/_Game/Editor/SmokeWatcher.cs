@@ -26,6 +26,7 @@ namespace CheckoutAtDawn.Editor
             RunGenerate();
             RunValidate();
             RunTests();
+            DumpStatus();
         }
 
         static void StopPlay()
@@ -146,6 +147,38 @@ namespace CheckoutAtDawn.Editor
             var m4 = M4Validator.Validate();
             var m6 = M6Validator.Validate();
             File.WriteAllText(Full("cad-validate-result.txt"), m1.Summary + "\n" + m4.Summary + "\n" + m5.Summary + "\n" + m6.Summary);
+        }
+
+        static void DumpStatus()
+        {
+            var path = Full("cad-status.txt");
+            if (!File.Exists(path))
+            {
+                return;
+            }
+
+            try
+            {
+                File.Delete(path);
+            }
+            catch (IOException)
+            {
+                return;
+            }
+
+            var session = CheckoutAtDawn.Core.RunSession.Instance;
+            var manager = CheckoutAtDawn.Net.GameNetwork.Manager;
+            var night = CheckoutAtDawn.Economy.NightDirector.Instance;
+            var stove = UnityEngine.Object.FindAnyObjectByType<CheckoutAtDawn.Items.StoveStation>();
+            var text = "playing=" + EditorApplication.isPlaying
+                + " status=" + CheckoutAtDawn.Net.GameNetwork.Status
+                + " mode=" + (session != null ? session.Mode.ToString() : "none")
+                + " code=" + (session != null ? session.LobbyCode : "")
+                + " listening=" + (manager != null && manager.IsListening)
+                + " clients=" + (manager != null ? manager.ConnectedClientsIds.Count.ToString() : "0")
+                + " lobby=" + (night != null && night.InLobby)
+                + " stove=" + (stove != null && stove.cooking != null ? stove.cooking.itemId + "@" + stove.cookTimer.ToString("0.00") : "empty");
+            File.WriteAllText(Full("cad-status-result.txt"), text);
         }
 
         static void RunTests()

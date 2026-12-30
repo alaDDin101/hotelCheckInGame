@@ -16,7 +16,17 @@ namespace CheckoutAtDawn.Items
             {
                 if (cooking != null && cooking.itemId == ItemIds.RawSteak)
                 {
-                    return cookTimer >= GameConfig.Current.items.steakCook ? Loc.T("prompt.cooked") : Loc.T("prompt.cooking");
+                    return Loc.T("prompt.cooking") + " " + cookTimer.ToString("0") + "s";
+                }
+
+                if (cooking != null && cooking.itemId == ItemIds.CookedSteak)
+                {
+                    return Loc.T("prompt.cooked") + "  " + cookTimer.ToString("0") + "/" + GameConfig.Current.items.steakBurn.ToString("0") + "s";
+                }
+
+                if (cooking != null && cooking.itemId == ItemIds.BurntSteak)
+                {
+                    return Loc.T("prompt.burnt");
                 }
 
                 return Loc.T("prompt.stove");
@@ -39,18 +49,28 @@ namespace CheckoutAtDawn.Items
 
         void Update()
         {
-            if (cooking == null || cooking.itemId != ItemIds.RawSteak)
+            Tick(Time.deltaTime);
+        }
+
+        public void Tick(float deltaTime)
+        {
+            if (cooking == null)
             {
                 return;
             }
 
-            cookTimer += Time.deltaTime;
+            if (cooking.itemId != ItemIds.RawSteak && cooking.itemId != ItemIds.CookedSteak)
+            {
+                return;
+            }
+
+            cookTimer += deltaTime;
             if (cookTimer >= GameConfig.Current.items.steakBurn)
             {
                 cooking.itemId = ItemIds.BurntSteak;
                 Tint(cooking, ItemIds.BurntSteak);
             }
-            else if (cookTimer >= GameConfig.Current.items.steakCook)
+            else if (cookTimer >= GameConfig.Current.items.steakCook && cooking.itemId == ItemIds.RawSteak)
             {
                 cooking.itemId = ItemIds.CookedSteak;
                 Tint(cooking, ItemIds.CookedSteak);
@@ -117,10 +137,17 @@ namespace CheckoutAtDawn.Items
         static void Tint(WorldItem item, string id)
         {
             var renderer = item.GetComponent<Renderer>();
-            if (renderer != null)
+            if (renderer == null)
             {
-                renderer.material.color = WorldItem.ColorFor(id);
+                return;
             }
+
+            if (!Application.isPlaying)
+            {
+                return;
+            }
+
+            renderer.material.color = WorldItem.ColorFor(id);
         }
     }
 }

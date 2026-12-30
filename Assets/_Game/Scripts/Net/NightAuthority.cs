@@ -1,6 +1,8 @@
+using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
 using CheckoutAtDawn.Core;
+using CheckoutAtDawn.Core.Rules;
 using CheckoutAtDawn.Economy;
 using CheckoutAtDawn.Guests;
 using CheckoutAtDawn.Items;
@@ -27,9 +29,6 @@ namespace CheckoutAtDawn.Net
         public string CardOffer { get; private set; }
         public string Votes { get; private set; }
         public float PhaseTimer { get; private set; }
-        public int PendingVote = -1;
-        public string PendingBuy;
-        public bool PendingReady;
         public bool HasPendingLobby;
         public ulong PendingLobbySender;
         public bool PendingLobbyReady;
@@ -39,6 +38,24 @@ namespace CheckoutAtDawn.Net
 
         float sendTimer;
         bool handlersReady;
+        readonly Dictionary<ulong, float> lastAct = new Dictionary<ulong, float>();
+        readonly HashSet<string> goneItems = new HashSet<string>();
+        readonly PendingRunQueue pending = new PendingRunQueue();
+
+        public int PendingVoteCount
+        {
+            get { return pending.VoteCount; }
+        }
+
+        public int PendingBuyCount
+        {
+            get { return pending.BuyCount; }
+        }
+
+        public int PendingReadyCount
+        {
+            get { return pending.ReadyCount; }
+        }
 
         void Awake()
         {
@@ -46,6 +63,7 @@ namespace CheckoutAtDawn.Net
             RunPhase = "night";
             CardOffer = string.Empty;
             Votes = "0,0,0";
+            ResetWorldState();
         }
 
         void OnDestroy()
@@ -121,12 +139,68 @@ namespace CheckoutAtDawn.Net
             handlersReady = true;
         }
 
+        public void ResetWorldState()
+        {
+            goneItems.Clear();
+            lastAct.Clear();
+        }
+
+        public bool ItemIsGone(string itemName)
+        {
+            return !string.IsNullOrEmpty(itemName) && goneItems.Contains(itemName);
+        }
+
+        public void MarkItemGone(string itemName)
+        {
+            if (!string.IsNullOrEmpty(itemName))
+            {
+                goneItems.Add(itemName);
+            }
+        }
+
         public void PublishRun(string phase, string offer, string votes, float timer)
         {
-            RunPhase = phase ?? "night";
+            var next = phase ?? "night";
+            if (RunPhase != next)
+            {
+                pending.DropForPhase(next);
+            }
+
+            RunPhase = next;
             CardOffer = offer ?? string.Empty;
             Votes = votes ?? "0,0,0";
             PhaseTimer = timer;
+        }
+
+        public bool ApplyRunCommand(ulong sender, string command)
+        {
+            return pending.Accept(sender, command, CurrentRunPhase());
+        }
+
+        public bool TryDequeueVote(out int vote)
+        {
+            return pending.TryDequeueVote(out vote);
+        }
+
+        public bool TryDequeueBuy(out string item)
+        {
+            return pending.TryDequeueBuy(out item);
+        }
+
+        public bool ConsumeReady()
+        {
+            return pending.ConsumeReady();
+        }
+
+        public void DropStalePending(string phase)
+        {
+            pending.DropForPhase(phase);
+        }
+
+        string CurrentRunPhase()
+        {
+            var flow = RunFlow.Instance;
+            return flow != null && !string.IsNullOrEmpty(flow.Phase) ? flow.Phase : RunPhase;
         }
 
         public void RequestAct(string targetName)
@@ -157,6 +231,11 @@ namespace CheckoutAtDawn.Net
 
         void OnPing(ulong sender, FastBufferReader reader)
         {
+            if (!NetRules.ServerMessageAllowed(sender, NetworkManager.ServerClientId))
+            {
+                return;
+            }
+
             string payload;
             reader.ReadValueSafe(out payload);
             if (string.IsNullOrEmpty(payload) || PlayerAvatar.Local == null)
@@ -165,15 +244,15 @@ namespace CheckoutAtDawn.Net
             }
 
             var bits = payload.Split('|');
-            if (bits.Length < 3)
+            float x;
+            float y;
+            float z;
+            if (bits.Length < 3 || !NetRules.TryParseFloat(bits[0], out x) || !NetRules.TryParseFloat(bits[1], out y) || !NetRules.TryParseFloat(bits[2], out z))
             {
                 return;
             }
 
-            PlayerAvatar.Local.ShowPing(new Vector3(
-                float.Parse(bits[0], CultureInfo.InvariantCulture),
-                float.Parse(bits[1], CultureInfo.InvariantCulture),
-                float.Parse(bits[2], CultureInfo.InvariantCulture)));
+            PlayerAvatar.Local.ShowPing(new Vector3(x, y, z));
         }
 
         public void BroadcastScene(string sceneName)
@@ -333,6 +412,11 @@ namespace CheckoutAtDawn.Net
 
         void OnSnapshot(ulong sender, FastBufferReader reader)
         {
+            if (!NetRules.ServerMessageAllowed(sender, NetworkManager.ServerClientId))
+            {
+                return;
+            }
+
             var session = RunSession.Instance;
             var night = NightDirector.Instance;
             if (session == null || session.Mode != SessionMode.Client || night == null)
@@ -358,20 +442,45 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            night.Clock.SetElapsed(float.Parse(parts[0], CultureInfo.InvariantCulture));
-            var wallet = int.Parse(parts[1]);
+            float elapsed;
+            int wallet;
+            float intro;
+            int nightIndex;
+            int playerCount;
+            int pendingRoom;
+            int sessionWallet;
+            int stars;
+            int teaStock;
+            int dndSigns;
+            float phaseTimer;
+            if (!NetRules.TryParseFloat(parts[0], out elapsed)
+                || !NetRules.TryParseInt(parts[1], out wallet)
+                || !NetRules.TryParseFloat(parts[7], out intro)
+                || !NetRules.TryParseInt(parts[8], out nightIndex)
+                || !NetRules.TryParseInt(parts[9], out playerCount)
+                || !NetRules.TryParseInt(parts[10], out pendingRoom)
+                || !NetRules.TryParseInt(parts[12], out sessionWallet)
+                || !NetRules.TryParseInt(parts[13], out stars)
+                || !NetRules.TryParseInt(parts[14], out teaStock)
+                || !NetRules.TryParseInt(parts[15], out dndSigns)
+                || !NetRules.TryParseFloat(parts[19], out phaseTimer))
+            {
+                return;
+            }
+
+            night.Clock.SetElapsed(elapsed);
             var delta = wallet - night.Wallet.Coins;
             if (delta > 0) night.Wallet.Add(delta);
             else if (delta < 0) night.Wallet.SpendAvailable(-delta);
             night.ApplyNetworkFlags(parts[2] == "1", parts[4], parts[5]);
-            night.ApplyNetworkView(parts[6] == "1", float.Parse(parts[7], CultureInfo.InvariantCulture), int.Parse(parts[8]), int.Parse(parts[9]), parts[11], int.Parse(parts[10]));
+            night.ApplyNetworkView(parts[6] == "1", intro, nightIndex, playerCount, parts[11], pendingRoom);
             session.NightStarted = parts[3] == "1";
-            session.Wallet = int.Parse(parts[12]);
-            session.Stars = int.Parse(parts[13]);
-            session.TeaStock = int.Parse(parts[14]);
-            session.DndSigns = int.Parse(parts[15]);
-            session.NightIndex = int.Parse(parts[8]);
-            session.PlayerCount = int.Parse(parts[9]);
+            session.Wallet = sessionWallet;
+            session.Stars = stars;
+            session.TeaStock = teaStock;
+            session.DndSigns = dndSigns;
+            session.NightIndex = nightIndex;
+            session.PlayerCount = playerCount;
             session.SoftShoes = parts[20] == "1";
             session.Espresso = parts[21] == "1";
             session.MasterKey = parts[22] == "1";
@@ -389,15 +498,41 @@ namespace CheckoutAtDawn.Net
 
             if (Instance != null)
             {
-                Instance.PublishRun(parts[16], parts[17], parts[18], float.Parse(parts[19], CultureInfo.InvariantCulture));
+                Instance.PublishRun(parts[16], parts[17], parts[18], phaseTimer);
             }
 
             var localId = GameNetwork.Manager != null ? GameNetwork.Manager.LocalClientId : 0;
+            var seenItems = new HashSet<string>();
+            var seenPlayers = new HashSet<ulong>();
             for (var i = 26; i < parts.Length; i++)
             {
                 if (parts[i].StartsWith("G,")) ApplyGuest(night, parts[i]);
-                else if (parts[i].StartsWith("I,")) ApplyItem(parts[i]);
-                else if (parts[i].StartsWith("P,")) ApplyPlayer(parts[i], localId);
+                else if (parts[i].StartsWith("I,"))
+                {
+                    var itemBits = parts[i].Split(',');
+                    if (itemBits.Length > 1)
+                    {
+                        seenItems.Add(itemBits[1]);
+                    }
+
+                    ApplyItem(parts[i]);
+                }
+                else if (parts[i].StartsWith("P,"))
+                {
+                    var playerBits = parts[i].Split(',');
+                    ulong playerId;
+                    if (playerBits.Length > 1 && NetRules.TryParseUlong(playerBits[1], out playerId))
+                    {
+                        seenPlayers.Add(playerId);
+                    }
+
+                    ApplyPlayer(parts[i], localId);
+                }
+            }
+
+            if (Instance != null)
+            {
+                Instance.PruneMissing(seenItems, seenPlayers, localId);
             }
         }
 
@@ -405,6 +540,20 @@ namespace CheckoutAtDawn.Net
         {
             var bits = token.Split(',');
             if (bits.Length < 12 || bits[0] != "G")
+            {
+                return;
+            }
+
+            float gx;
+            float gy;
+            float gz;
+            int anger;
+            float remaining;
+            int room;
+            int phase;
+            if (!NetRules.TryParseFloat(bits[3], out gx) || !NetRules.TryParseFloat(bits[4], out gy) || !NetRules.TryParseFloat(bits[5], out gz)
+                || !NetRules.TryParseInt(bits[6], out anger) || !NetRules.TryParseFloat(bits[8], out remaining)
+                || !NetRules.TryParseInt(bits[9], out room) || !NetRules.TryParseInt(bits[10], out phase))
             {
                 return;
             }
@@ -420,17 +569,26 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            var pos = new Vector3(
-                float.Parse(bits[3], CultureInfo.InvariantCulture),
-                float.Parse(bits[4], CultureInfo.InvariantCulture),
-                float.Parse(bits[5], CultureInfo.InvariantCulture));
-            guest.ApplyReplica(pos, int.Parse(bits[6]), bits[7], float.Parse(bits[8], CultureInfo.InvariantCulture), int.Parse(bits[9]), int.Parse(bits[10]), bits[11] == "1");
+            guest.ApplyReplica(new Vector3(gx, gy, gz), anger, bits[7], remaining, room, phase, bits[11] == "1");
         }
 
         static void ApplyItem(string token)
         {
             var bits = token.Split(',');
             if (bits.Length < 7)
+            {
+                return;
+            }
+
+            if (Instance != null && Instance.goneItems.Contains(bits[1]))
+            {
+                return;
+            }
+
+            float ix;
+            float iy;
+            float iz;
+            if (!NetRules.TryParseFloat(bits[3], out ix) || !NetRules.TryParseFloat(bits[4], out iy) || !NetRules.TryParseFloat(bits[5], out iz))
             {
                 return;
             }
@@ -442,10 +600,7 @@ namespace CheckoutAtDawn.Net
                 item.name = bits[1];
             }
 
-            item.transform.position = new Vector3(
-                float.Parse(bits[3], CultureInfo.InvariantCulture),
-                float.Parse(bits[4], CultureInfo.InvariantCulture),
-                float.Parse(bits[5], CultureInfo.InvariantCulture));
+            item.transform.position = new Vector3(ix, iy, iz);
             item.held = bits[6] == "1";
             if (!item.held)
             {
@@ -462,7 +617,23 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            var id = ulong.Parse(bits[1]);
+            ulong id;
+            float px;
+            float py;
+            float pz;
+            if (!NetRules.TryParseUlong(bits[1], out id)
+                || !NetRules.TryParseFloat(bits[2], out px)
+                || !NetRules.TryParseFloat(bits[3], out py)
+                || !NetRules.TryParseFloat(bits[4], out pz))
+            {
+                return;
+            }
+
+            if (RemoteCrew.IsGone(id))
+            {
+                return;
+            }
+
             var down = bits[10] == "1";
             PlayerAvatar player;
             if (id == localId)
@@ -470,7 +641,13 @@ namespace CheckoutAtDawn.Net
                 player = PlayerAvatar.Local;
                 if (player != null)
                 {
+                    var wasDown = player.Downed;
                     player.ApplyNetworkDown(down);
+                    if (wasDown && !down)
+                    {
+                        player.SnapTo(new Vector3(px, py, pz));
+                    }
+
                     ApplyCarry(player, bits);
                 }
 
@@ -532,6 +709,11 @@ namespace CheckoutAtDawn.Net
 
         void OnClientState(ulong sender, FastBufferReader reader)
         {
+            if (!AcceptClientMessage(sender))
+            {
+                return;
+            }
+
             string payload;
             reader.ReadValueSafe(out payload);
             RemoteCrew.Apply(sender, payload);
@@ -539,20 +721,81 @@ namespace CheckoutAtDawn.Net
 
         void OnClientAct(ulong sender, FastBufferReader reader)
         {
+            if (!AcceptClientMessage(sender))
+            {
+                return;
+            }
+
             string target;
             reader.ReadValueSafe(out target);
             var night = NightDirector.Instance;
-            var player = RemoteCrew.PlayerFor(sender);
+            var player = RemoteCrew.Existing(sender);
             if (night == null || player == null || string.IsNullOrEmpty(target))
             {
+                return;
+            }
+
+            float last;
+            if (!lastAct.TryGetValue(sender, out last))
+            {
+                last = -1f;
+            }
+
+            if (!NetRules.RateAllowed(Time.time, last, NetRules.ActMinInterval))
+            {
+                return;
+            }
+
+            lastAct[sender] = Time.time;
+
+            if (target.StartsWith("revive:"))
+            {
+                ApplyRemoteRevive(player, target.Substring(7));
                 return;
             }
 
             night.ApplyRemoteAct(player, target);
         }
 
+        static void ApplyRemoteRevive(PlayerAvatar reviver, string idText)
+        {
+            ulong targetId;
+            if (reviver == null || reviver.Downed || !ulong.TryParse(idText, out targetId))
+            {
+                return;
+            }
+
+            PlayerAvatar revived = null;
+            if (targetId == NetworkManager.ServerClientId)
+            {
+                revived = PlayerAvatar.Local;
+            }
+            else
+            {
+                revived = RemoteCrew.Existing(targetId);
+            }
+
+            if (revived == null || revived == reviver || !revived.Downed)
+            {
+                return;
+            }
+
+            var reach = GameConfig.Current.player.interactRange + 0.75f;
+            if (Vector3.Distance(reviver.transform.position, revived.transform.position) > reach)
+            {
+                return;
+            }
+
+            revived.Revive();
+        }
+
         void OnRunCommand(ulong sender, FastBufferReader reader)
         {
+            if (!AcceptClientMessage(sender))
+            {
+                return;
+            }
+
             string command;
             reader.ReadValueSafe(out command);
             if (string.IsNullOrEmpty(command))
@@ -560,21 +803,9 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            if (command.StartsWith("vote:"))
+            if (command.StartsWith("vote:") || command.StartsWith("buy:") || command == "ready")
             {
-                int vote;
-                if (int.TryParse(command.Substring(5), out vote))
-                {
-                    PendingVote = vote;
-                }
-            }
-            else if (command.StartsWith("buy:"))
-            {
-                PendingBuy = command.Substring(4);
-            }
-            else if (command == "ready")
-            {
-                PendingReady = true;
+                ApplyRunCommand(sender, command);
             }
             else if (command == "lobby:1" || command == "lobby:0")
             {
@@ -595,6 +826,11 @@ namespace CheckoutAtDawn.Net
 
         void OnScene(ulong sender, FastBufferReader reader)
         {
+            if (!NetRules.ServerMessageAllowed(sender, NetworkManager.ServerClientId))
+            {
+                return;
+            }
+
             var session = RunSession.Instance;
             if (session == null || session.Mode != SessionMode.Client)
             {
@@ -611,6 +847,60 @@ namespace CheckoutAtDawn.Net
                 }
 
                 SceneManager.LoadScene(sceneName);
+            }
+        }
+
+        static bool AcceptClientMessage(ulong sender)
+        {
+            var manager = GameNetwork.Manager;
+            if (manager == null)
+            {
+                return false;
+            }
+
+            var connected = false;
+            foreach (var id in manager.ConnectedClientsIds)
+            {
+                if (id == sender)
+                {
+                    connected = true;
+                    break;
+                }
+            }
+
+            return NetRules.ClientMessageAllowed(manager.IsServer, sender, NetworkManager.ServerClientId, connected);
+        }
+
+        void PruneMissing(HashSet<string> seenItems, HashSet<ulong> seenPlayers, ulong localId)
+        {
+            var staleItems = new List<WorldItem>();
+            for (var i = 0; i < WorldItem.All.Count; i++)
+            {
+                var item = WorldItem.All[i];
+                if (item != null && !seenItems.Contains(item.name))
+                {
+                    staleItems.Add(item);
+                }
+            }
+
+            for (var i = 0; i < staleItems.Count; i++)
+            {
+                goneItems.Add(staleItems[i].name);
+                Object.Destroy(staleItems[i].gameObject);
+            }
+
+            var stalePlayers = new List<ulong>();
+            foreach (var pair in RemoteCrew.All)
+            {
+                if (pair.Key != localId && !seenPlayers.Contains(pair.Key))
+                {
+                    stalePlayers.Add(pair.Key);
+                }
+            }
+
+            for (var i = 0; i < stalePlayers.Count; i++)
+            {
+                RemoteCrew.Drop(stalePlayers[i]);
             }
         }
     }

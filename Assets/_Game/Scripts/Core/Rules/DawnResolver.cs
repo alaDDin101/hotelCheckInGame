@@ -7,6 +7,7 @@ namespace CheckoutAtDawn.Core.Rules
         public int Rent;
         public bool PaidRent;
         public bool WonRun;
+        public bool Failed;
         public int WalletAfter;
     }
 

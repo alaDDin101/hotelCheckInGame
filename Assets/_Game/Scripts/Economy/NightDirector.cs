@@ -39,6 +39,7 @@ namespace CheckoutAtDawn.Economy
 
         readonly bool[] occupied = new bool[8];
         readonly List<GuestActor> guests = new List<GuestActor>();
+        readonly List<GuestActor> deskQueue = new List<GuestActor>();
         string[] roster;
         int nextGuest;
         int rent;
@@ -71,6 +72,7 @@ namespace CheckoutAtDawn.Economy
             var guestCount = RunModifiers.GuestCount(table.guests[NightIndex - 1]);
             rent = table.rent[NightIndex - 1];
             session.NightStarted = false;
+            CheckoutAtDawn.Net.NightAuthority.Instance?.ResetWorldState();
             InLobby = true;
             IntroRemaining = 0f;
             Application.targetFrameRate = 60;
@@ -88,7 +90,7 @@ namespace CheckoutAtDawn.Economy
                 ids[i] = unlocked[i].id;
             }
 
-            roster = GuestDraw.Draw(ids, guestCount, 17);
+            roster = GuestDraw.Draw(ids, guestCount, RunSeedRules.RosterSeed(session.RunSeed, NightIndex));
             hud = FindAnyObjectByType<GrayboxHud>();
             PendingRoom = DeskRules.LowestFreeRoom(occupied, 101, 108);
             PrepareDesk();
@@ -191,24 +193,68 @@ namespace CheckoutAtDawn.Economy
 
         public void NotifyGuestAtDesk(GuestActor guest)
         {
+            if (guest == null)
+            {
+                return;
+            }
+
+            if (DeskGuest == guest)
+            {
+                return;
+            }
+
+            if (!deskQueue.Contains(guest))
+            {
+                deskQueue.Add(guest);
+            }
+
             if (DeskGuest == null)
             {
-                DeskGuest = guest;
-                PendingRoom = DeskRules.LowestFreeRoom(occupied, 101, 108);
+                PromoteNextDeskGuest();
             }
         }
 
         public void NotifyGuestLeftDesk(GuestActor guest)
         {
+            deskQueue.Remove(guest);
             if (DeskGuest == guest)
             {
                 DeskGuest = null;
+                PromoteNextDeskGuest();
+            }
+        }
+
+        void PromoteNextDeskGuest()
+        {
+            while (deskQueue.Count > 0)
+            {
+                var next = deskQueue[0];
+                deskQueue.RemoveAt(0);
+                if (next == null)
+                {
+                    continue;
+                }
+
+                if (next.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingAtDesk
+                    && next.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingForKey)
+                {
+                    continue;
+                }
+
+                DeskGuest = next;
+                PendingRoom = DeskRules.LowestFreeRoom(occupied, 101, 108);
+                return;
             }
         }
 
         public void CompleteLedger()
         {
-            if (DeskGuest == null || DeskGuest.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingAtDesk)
+            CompleteLedger(DeskGuest);
+        }
+
+        public void CompleteLedger(GuestActor guest)
+        {
+            if (guest == null || guest.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingAtDesk)
             {
                 return;
             }
@@ -219,7 +265,7 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
-            DeskGuest.AssignRoom(PendingRoom);
+            guest.AssignRoom(PendingRoom);
         }
 
         public void TryGiveKeyWithoutItem(GuestActor guest)
@@ -253,10 +299,7 @@ namespace CheckoutAtDawn.Economy
             TipsEarned += tip;
             AudioDirector.Instance?.Play("coin");
             guest.SendToRoom(HotelLayout.GetArea("room" + guest.RoomNumber).Center(GameConfig.Current.hotel.floorGap));
-            if (DeskGuest == guest)
-            {
-                DeskGuest = null;
-            }
+            NotifyGuestLeftDesk(guest);
         }
 
         public void TryDeliver(GuestActor guest, PlayerAvatar player)
@@ -286,6 +329,30 @@ namespace CheckoutAtDawn.Economy
 
         public void NotifyRequestStarted(GuestActor guest)
         {
+            if (guest == null || guest.ActiveRequest != ItemIds.Curtains)
+            {
+                return;
+            }
+
+            if (CurtainsClosedInRoom(guest.RoomNumber))
+            {
+                AwardRequestTip(guest);
+            }
+        }
+
+        static bool CurtainsClosedInRoom(int room)
+        {
+            var curtains = Object.FindObjectsByType<CurtainInteractable>(FindObjectsInactive.Exclude);
+            for (var i = 0; i < curtains.Length; i++)
+            {
+                var curtain = curtains[i];
+                if (curtain != null && curtain.roomNumber == room && curtain.closed)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         public void NotifyRequestExpired(GuestActor guest)
@@ -419,8 +486,10 @@ namespace CheckoutAtDawn.Economy
                 ids[i] = unlocked[i].id;
             }
 
-            roster = GuestDraw.Draw(ids, guestCount, 17);
+            roster = GuestDraw.Draw(ids, guestCount, RunSeedRules.RosterSeed(session.RunSeed, NightIndex));
             nextGuest = 0;
+            deskQueue.Clear();
+            DeskGuest = null;
             InLobby = false;
             session.NightStarted = true;
             session.LocalReady = false;
@@ -507,12 +576,15 @@ namespace CheckoutAtDawn.Economy
             if (targetName.StartsWith("ping:"))
             {
                 var bits = targetName.Substring(5).Split('|');
-                if (bits.Length == 3)
+                float px;
+                float py;
+                float pz;
+                if (bits.Length == 3
+                    && CheckoutAtDawn.Core.Rules.NetRules.TryParseFloat(bits[0], out px)
+                    && CheckoutAtDawn.Core.Rules.NetRules.TryParseFloat(bits[1], out py)
+                    && CheckoutAtDawn.Core.Rules.NetRules.TryParseFloat(bits[2], out pz))
                 {
-                    var point = new Vector3(
-                        float.Parse(bits[0], System.Globalization.CultureInfo.InvariantCulture),
-                        float.Parse(bits[1], System.Globalization.CultureInfo.InvariantCulture),
-                        float.Parse(bits[2], System.Globalization.CultureInfo.InvariantCulture));
+                    var point = new Vector3(px, py, pz);
                     player.ShowPing(point);
                     CheckoutAtDawn.Net.NightAuthority.Instance?.BroadcastPing(point);
                 }
@@ -529,7 +601,7 @@ namespace CheckoutAtDawn.Economy
             if (targetName.StartsWith("throw:"))
             {
                 float speed;
-                if (float.TryParse(targetName.Substring(6), System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out speed))
+                if (CheckoutAtDawn.Core.Rules.NetRules.TryClampThrowSpeed(targetName.Substring(6), out speed))
                 {
                     var forward = player.viewCamera != null ? player.viewCamera.transform.forward : player.transform.forward;
                     player.Inventory.DropHand(forward * speed);
@@ -565,7 +637,7 @@ namespace CheckoutAtDawn.Economy
                 var guestObject = GameObject.Find(targetName.Substring(4));
                 var guest = guestObject != null ? guestObject.GetComponent<CheckoutAtDawn.Guests.GuestActor>() : null;
                 var session = RunSession.Ensure();
-                if (guest != null && session.DndSigns > 0)
+                if (guest != null && session.DndSigns > 0 && RemoteActInRange(player, guest.transform))
                 {
                     session.DndSigns--;
                     guest.DndRemaining = GameConfig.Current.shop.dndSeconds;
@@ -586,10 +658,21 @@ namespace CheckoutAtDawn.Economy
                 interactable = target.GetComponentInParent<CheckoutAtDawn.Items.Interactable>();
             }
 
-            if (interactable != null && interactable.CanInteract(player))
+            if (interactable != null && interactable.CanInteract(player) && RemoteActInRange(player, interactable.transform))
             {
                 interactable.Interact(player);
             }
+        }
+
+        public static bool RemoteActInRange(CheckoutAtDawn.Player.PlayerAvatar player, Transform target)
+        {
+            if (player == null || target == null)
+            {
+                return false;
+            }
+
+            var reach = GameConfig.Current.player.interactRange + 0.75f;
+            return Vector3.Distance(player.transform.position, target.position) <= reach;
         }
 
         public int Rent
@@ -657,11 +740,6 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
-            if (DeskGuest != null)
-            {
-                return;
-            }
-
             SpawnGuest(roster[nextGuest]);
             nextGuest++;
         }
@@ -675,7 +753,10 @@ namespace CheckoutAtDawn.Economy
             go.transform.position = new Vector3(16f, height * 0.5f, 0.8f);
             go.transform.localScale = ScaleFor(typeId, height);
             var renderer = go.GetComponent<Renderer>();
-            renderer.material.color = ColorFor(typeId);
+            if (Application.isPlaying && renderer != null)
+            {
+                renderer.material.color = ColorFor(typeId);
+            }
             var agent = go.AddComponent<NavMeshAgent>();
             agent.speed = cfg.speeds.guest;
             agent.radius = 0.3f;
@@ -698,15 +779,21 @@ namespace CheckoutAtDawn.Economy
         void EndNight(bool early)
         {
             NightOver = true;
+            ClearActiveEvent();
             if (early)
             {
-                LastDawn = DawnResolver.Resolve(Wallet, 0, RunModifiers.RoomFee, rent, NightIndex, RunSession.Ensure().LastNight);
                 var earlySession = RunSession.Ensure();
+                LastDawn = new DawnResult();
+                LastDawn.Failed = true;
+                LastDawn.RoomFees = 0;
+                LastDawn.WalletBeforeRent = Wallet != null ? Wallet.Coins : earlySession.Wallet;
+                LastDawn.Rent = rent;
+                LastDawn.PaidRent = false;
+                LastDawn.WonRun = false;
+                LastDawn.WalletAfter = LastDawn.WalletBeforeRent;
                 earlySession.Wallet = LastDawn.WalletAfter;
                 earlySession.NightStarted = false;
-                ResultText = LastDawn.PaidRent
-                    ? "Night ended early. Rent paid. Wallet " + LastDawn.WalletAfter
-                    : "Night ended early. Rent missed. Run lost.";
+                ResultText = Loc.T("dawn.failed");
                 return;
             }
 
@@ -746,10 +833,12 @@ namespace CheckoutAtDawn.Economy
         void TickEvent()
         {
             var cfg = GameConfig.Current;
-            if (EventRules.ShouldFire(NightIndex, Clock.Elapsed, cfg.night.eventAt, eventFired))
+            var eventSeed = RunSeedRules.EventSeed(RunSession.Ensure().RunSeed, NightIndex, PlayerCount);
+            var eventAt = EventRules.TimeAt(eventSeed, cfg.night.eventAtMin, cfg.night.eventAtMax);
+            if (EventRules.ShouldFire(NightIndex, Clock.Elapsed, eventAt, eventFired))
             {
                 eventFired = true;
-                ActiveEvent = EventRules.Choose(NightIndex * 31 + PlayerCount);
+                ActiveEvent = EventRules.Choose(eventSeed);
                 EventRemaining = ActiveEvent == EventRules.Blackout ? cfg.run.blackoutSeconds : cfg.run.phoneRing;
                 AudioDirector.Instance?.Play(ActiveEvent == EventRules.Phone ? "phone" : "bell");
                 SubtitleBus.Show(ActiveEvent == EventRules.Blackout ? Loc.T("event.blackoutSub") : Loc.T("event.phoneSub"));
@@ -796,6 +885,17 @@ namespace CheckoutAtDawn.Economy
             }
 
             Wallet.Add(GameConfig.Current.money.phone);
+            ActiveEvent = null;
+            EventRemaining = 0f;
+        }
+
+        void ClearActiveEvent()
+        {
+            if (ActiveEvent == EventRules.Blackout)
+            {
+                SetLamps(true);
+            }
+
             ActiveEvent = null;
             EventRemaining = 0f;
         }

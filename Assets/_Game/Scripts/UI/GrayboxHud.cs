@@ -311,6 +311,16 @@ namespace CheckoutAtDawn.UI
             }
 
             text += "\n" + CheckoutAtDawn.Core.Loc.T("lobby.leave");
+            if (session != null && session.Mode != CheckoutAtDawn.Core.SessionMode.Solo && !string.IsNullOrEmpty(CheckoutAtDawn.Net.GameNetwork.Status))
+            {
+                text += "\n" + CheckoutAtDawn.Net.GameNetwork.Status;
+            }
+
+            if (CheckoutAtDawn.Net.FakeSteam.UsingSpacewarAppId && session != null && session.Mode != CheckoutAtDawn.Core.SessionMode.Solo)
+            {
+                text += "\n" + CheckoutAtDawn.Core.Loc.T("lobby.spacewar");
+            }
+
             if (night.MicTest)
             {
                 var capture = CheckoutAtDawn.Player.VoiceCapture.Local;

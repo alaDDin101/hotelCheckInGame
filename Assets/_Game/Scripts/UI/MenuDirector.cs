@@ -85,7 +85,16 @@ namespace CheckoutAtDawn.UI
             var smoke = SmokeDrive.Take();
             if (screen == "main" && smoke == "solo") StartSolo(false);
             if (screen == "main" && smoke == "demo") StartSolo(true);
-            var keyboard = UnityEngine.InputSystem.Keyboard.current;
+            if (screen == "main" && smoke == "host") StartHost();
+            if (screen == "main" && smoke != null && smoke.StartsWith("join:"))
+            {
+                typed = smoke.Substring(5);
+                var session = RunSession.Ensure();
+                session.ResetRun();
+                GameNetwork.StartClient(typed);
+                screen = "joining";
+            }
+            var keyboard = FindKeyboard();
             if (body == null)
             {
                 return;
@@ -93,16 +102,24 @@ namespace CheckoutAtDawn.UI
 
             if (screen == "main")
             {
-                if (PadInput.Down) cursor = (cursor + 1) % MainActions.Length;
-                if (PadInput.Up) cursor = (cursor + MainActions.Length - 1) % MainActions.Length;
+                if (PadInput.Down || DownPressed(keyboard)) cursor = (cursor + 1) % MainActions.Length;
+                if (PadInput.Up || UpPressed(keyboard)) cursor = (cursor + MainActions.Length - 1) % MainActions.Length;
                 body.fontSize = 26;
                 body.text = "Stars " + SaveStore.Load().stars + "\n\n" + Mark(0, Loc.T("menu.solo")) + "\n" + Mark(1, Loc.T("menu.host")) + "\n" + Mark(2, Loc.T("menu.join")) + "\n" + Mark(3, Loc.T("menu.demo")) + "\n" + Mark(4, Loc.T("menu.settings")) + "\n" + Mark(5, Loc.T("menu.quit")) + "\n" + Loc.T("menu.pad");
-                if (Pressed(keyboard, 1) || (PadInput.Confirm && cursor == 0)) StartSolo(false);
-                if (Pressed(keyboard, 2) || (PadInput.Confirm && cursor == 1)) StartHost();
-                if (Pressed(keyboard, 3) || (PadInput.Confirm && cursor == 2)) screen = "join";
-                if (Pressed(keyboard, 4) || (PadInput.Confirm && cursor == 3)) StartSolo(true);
-                if (Pressed(keyboard, 5) || (PadInput.Confirm && cursor == 4)) screen = "settings";
-                if (Pressed(keyboard, 6) || (PadInput.Confirm && cursor == 5)) Application.Quit();
+                var chosen = -1;
+                if (Pressed(keyboard, 1)) chosen = 0;
+                if (Pressed(keyboard, 2)) chosen = 1;
+                if (Pressed(keyboard, 3)) chosen = 2;
+                if (Pressed(keyboard, 4)) chosen = 3;
+                if (Pressed(keyboard, 5)) chosen = 4;
+                if (Pressed(keyboard, 6)) chosen = 5;
+                if (chosen < 0 && (ConfirmPressed(keyboard) || PadInput.Confirm)) chosen = cursor;
+                if (chosen == 0) StartSolo(false);
+                if (chosen == 1) StartHost();
+                if (chosen == 2) screen = "join";
+                if (chosen == 3) StartSolo(true);
+                if (chosen == 4) screen = "settings";
+                if (chosen == 5) QuitGame();
                 return;
             }
 
@@ -136,8 +153,12 @@ namespace CheckoutAtDawn.UI
 
                 var listed = friends.Count == 0 ? Loc.T("menu.friendsNone") : Loc.T("menu.friends") + ": " + string.Join("  ", friends.ToArray());
                 body.text = Loc.T("menu.joinPrompt") + ": " + typed + "\n" + listed + "\n" + Loc.T("menu.joinHelp");
+                if (FakeSteam.UsingSpacewarAppId)
+                {
+                    body.text += "\n" + Loc.T("lobby.spacewar");
+                }
                 if ((keyboard != null && keyboard.escapeKey.wasPressedThisFrame) || PadInput.Back) screen = "main";
-                if (((keyboard != null && keyboard.enterKey.wasPressedThisFrame) || PadInput.Start) && LobbyRules.IsValidCode(typed))
+                if ((ConfirmPressed(keyboard) || PadInput.Start) && LobbyRules.IsValidCode(typed))
                 {
                     var session = RunSession.Ensure();
                     session.ResetRun();
@@ -152,6 +173,10 @@ namespace CheckoutAtDawn.UI
             {
                 var manager = GameNetwork.Manager;
                 body.text = Loc.T("menu.joining") + " " + typed + "\n" + GameNetwork.Status + "\n" + Loc.T("menu.back");
+                if (FakeSteam.UsingSpacewarAppId)
+                {
+                    body.text += "\n" + Loc.T("lobby.spacewar");
+                }
                 if ((keyboard != null && keyboard.escapeKey.wasPressedThisFrame) || PadInput.Back)
                 {
                     GameNetwork.Shutdown();
@@ -167,14 +192,18 @@ namespace CheckoutAtDawn.UI
             }
 
             var host = RunSession.Ensure();
-            body.text = Loc.T("lobby.code") + " " + host.LobbyCode + "\n" + Loc.T("lobby.players") + " " + host.PlayerCount + "\n" + Loc.T("lobby.start") + "\n" + Loc.T("lobby.leave");
+            body.text = Loc.T("lobby.code") + " " + host.LobbyCode + "\n" + Loc.T("lobby.players") + " " + host.PlayerCount + "\n" + GameNetwork.Status + "\n" + Loc.T("lobby.start") + "\n" + Loc.T("lobby.leave");
+            if (FakeSteam.UsingSpacewarAppId)
+            {
+                body.text += "\n" + Loc.T("lobby.spacewar");
+            }
             if ((keyboard != null && keyboard.escapeKey.wasPressedThisFrame) || PadInput.Back)
             {
                 GameNetwork.Shutdown();
                 screen = "main";
             }
 
-            if ((keyboard != null && keyboard.enterKey.wasPressedThisFrame) || PadInput.Confirm)
+            if (ConfirmPressed(keyboard) || PadInput.Confirm)
             {
                 SceneManager.LoadScene("Hotel");
             }
@@ -183,6 +212,26 @@ namespace CheckoutAtDawn.UI
         string Mark(int index, string label)
         {
             return (cursor == index ? "> " : "  ") + label;
+        }
+
+        static UnityEngine.InputSystem.Keyboard FindKeyboard()
+        {
+            if (UnityEngine.InputSystem.Keyboard.current != null)
+            {
+                return UnityEngine.InputSystem.Keyboard.current;
+            }
+
+            var devices = UnityEngine.InputSystem.InputSystem.devices;
+            for (var i = 0; i < devices.Count; i++)
+            {
+                var keyboard = devices[i] as UnityEngine.InputSystem.Keyboard;
+                if (keyboard != null && keyboard.enabled)
+                {
+                    return keyboard;
+                }
+            }
+
+            return null;
         }
 
         static bool Pressed(UnityEngine.InputSystem.Keyboard keyboard, int digit)
@@ -194,13 +243,37 @@ namespace CheckoutAtDawn.UI
 
             switch (digit)
             {
-                case 1: return keyboard.digit1Key.wasPressedThisFrame;
-                case 2: return keyboard.digit2Key.wasPressedThisFrame;
-                case 3: return keyboard.digit3Key.wasPressedThisFrame;
-                case 4: return keyboard.digit4Key.wasPressedThisFrame;
-                case 5: return keyboard.digit5Key.wasPressedThisFrame;
-                default: return keyboard.digit6Key.wasPressedThisFrame;
+                case 1: return keyboard.digit1Key.wasPressedThisFrame || keyboard.numpad1Key.wasPressedThisFrame;
+                case 2: return keyboard.digit2Key.wasPressedThisFrame || keyboard.numpad2Key.wasPressedThisFrame;
+                case 3: return keyboard.digit3Key.wasPressedThisFrame || keyboard.numpad3Key.wasPressedThisFrame;
+                case 4: return keyboard.digit4Key.wasPressedThisFrame || keyboard.numpad4Key.wasPressedThisFrame;
+                case 5: return keyboard.digit5Key.wasPressedThisFrame || keyboard.numpad5Key.wasPressedThisFrame;
+                default: return keyboard.digit6Key.wasPressedThisFrame || keyboard.numpad6Key.wasPressedThisFrame;
             }
+        }
+
+        static bool ConfirmPressed(UnityEngine.InputSystem.Keyboard keyboard)
+        {
+            return keyboard != null && (keyboard.enterKey.wasPressedThisFrame || keyboard.numpadEnterKey.wasPressedThisFrame || keyboard.spaceKey.wasPressedThisFrame);
+        }
+
+        static bool UpPressed(UnityEngine.InputSystem.Keyboard keyboard)
+        {
+            return keyboard != null && (keyboard.upArrowKey.wasPressedThisFrame || keyboard.wKey.wasPressedThisFrame);
+        }
+
+        static bool DownPressed(UnityEngine.InputSystem.Keyboard keyboard)
+        {
+            return keyboard != null && (keyboard.downArrowKey.wasPressedThisFrame || keyboard.sKey.wasPressedThisFrame);
+        }
+
+        static void QuitGame()
+        {
+#if UNITY_EDITOR
+            UnityEditor.EditorApplication.isPlaying = false;
+#else
+            Application.Quit();
+#endif
         }
 
         void StartSolo(bool demoRun)

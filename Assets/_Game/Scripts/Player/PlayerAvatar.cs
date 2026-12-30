@@ -415,6 +415,12 @@ namespace CheckoutAtDawn.Player
             if (RemoteControlled)
             {
                 RemoteDowned = nowDown;
+                downed = nowDown;
+                if (nowDown && downTimer <= 0f)
+                {
+                    downTimer = RespawnDelay();
+                }
+
                 return;
             }
 
@@ -422,10 +428,7 @@ namespace CheckoutAtDawn.Player
             {
                 downed = true;
                 RemoteDowned = true;
-                var night = NightDirector.Instance;
-                downTimer = night != null
-                    ? KnockdownRules.RespawnSeconds(night.PlayerCount, GameConfig.Current.knockdown.soloRespawn, GameConfig.Current.knockdown.teamRespawn)
-                    : GameConfig.Current.knockdown.teamRespawn;
+                downTimer = RespawnDelay();
                 if (Motor != null)
                 {
                     Motor.Locked = true;
@@ -433,7 +436,12 @@ namespace CheckoutAtDawn.Player
             }
             else if (!nowDown && downed)
             {
+                var timedOut = downTimer <= 0f;
                 Revive();
+                if (timedOut)
+                {
+                    MoveToSpawn();
+                }
             }
         }
 
@@ -444,7 +452,35 @@ namespace CheckoutAtDawn.Player
                 return;
             }
 
+            if (!downed)
+            {
+                downed = true;
+                downTimer = RespawnDelay();
+            }
+
             TickDowned();
+        }
+
+        public void SnapTo(Vector3 position)
+        {
+            if (body != null)
+            {
+                body.enabled = false;
+            }
+
+            transform.position = position;
+            if (body != null)
+            {
+                body.enabled = true;
+            }
+        }
+
+        static float RespawnDelay()
+        {
+            var night = NightDirector.Instance;
+            return night != null
+                ? KnockdownRules.RespawnSeconds(night.PlayerCount, GameConfig.Current.knockdown.soloRespawn, GameConfig.Current.knockdown.teamRespawn)
+                : GameConfig.Current.knockdown.teamRespawn;
         }
 
         void Act(Interactable target)
@@ -481,7 +517,7 @@ namespace CheckoutAtDawn.Player
 
             downed = true;
             RemoteDowned = true;
-            downTimer = KnockdownRules.RespawnSeconds(night.PlayerCount, GameConfig.Current.knockdown.soloRespawn, GameConfig.Current.knockdown.teamRespawn);
+            downTimer = RespawnDelay();
             if (Motor != null)
             {
                 Motor.Locked = true;
@@ -492,7 +528,7 @@ namespace CheckoutAtDawn.Player
 
         public void Revive()
         {
-            if (!downed)
+            if (!Downed)
             {
                 return;
             }
@@ -504,6 +540,8 @@ namespace CheckoutAtDawn.Player
             {
                 Motor.Locked = false;
             }
+
+            RestoreView();
         }
 
         void SpectateTeammate()
@@ -530,6 +568,11 @@ namespace CheckoutAtDawn.Player
             }
 
             var eye = watch.transform.position + Vector3.up * GameConfig.Current.player.eyeHeight;
+            if (viewCamera.transform.parent != watch.transform)
+            {
+                viewCamera.transform.SetParent(watch.transform, true);
+            }
+
             viewCamera.transform.position = eye;
             viewCamera.transform.rotation = Quaternion.LookRotation(watch.transform.forward, Vector3.up);
         }
@@ -548,18 +591,17 @@ namespace CheckoutAtDawn.Player
                 return;
             }
 
-            var spawn = HotelLayout.SpawnPoint(GameConfig.Current.hotel.floorGap);
-            if (body != null)
+            if (IsClient())
             {
-                body.enabled = false;
+                if (downTimer < 0f)
+                {
+                    downTimer = 0f;
+                }
+
+                return;
             }
 
-            transform.position = spawn + Vector3.up * 0.1f;
-            if (body != null)
-            {
-                body.enabled = true;
-            }
-
+            MoveToSpawn();
             downed = false;
             RemoteDowned = false;
             if (Motor != null)
@@ -567,10 +609,38 @@ namespace CheckoutAtDawn.Player
                 Motor.Locked = false;
             }
 
-            if (night != null && (RunSession.Instance == null || RunSession.Instance.Mode != SessionMode.Client))
+            RestoreView();
+            if (night != null)
             {
                 night.ApplyKnockdownFine();
             }
+        }
+
+        void MoveToSpawn()
+        {
+            SnapTo(HotelLayout.SpawnPoint(GameConfig.Current.hotel.floorGap) + Vector3.up * 0.1f);
+        }
+
+        public void RestoreView()
+        {
+            if (Local != this || viewCamera == null)
+            {
+                return;
+            }
+
+            var pivot = Motor != null && Motor.cameraPivot != null ? Motor.cameraPivot : viewCamera.transform.parent;
+            if (pivot == null)
+            {
+                return;
+            }
+
+            if (viewCamera.transform.parent != pivot)
+            {
+                viewCamera.transform.SetParent(pivot, false);
+            }
+
+            viewCamera.transform.localPosition = Vector3.zero;
+            viewCamera.transform.localRotation = Quaternion.identity;
         }
 
         void LateUpdate()
@@ -620,7 +690,19 @@ namespace CheckoutAtDawn.Player
             reviveHold += Time.deltaTime;
             if (reviveHold >= GameConfig.Current.run.reviveHold)
             {
-                target.Revive();
+                if (IsClient())
+                {
+                    ulong targetId;
+                    if (CheckoutAtDawn.Net.RemoteCrew.TryGetId(target, out targetId))
+                    {
+                        CheckoutAtDawn.Net.NightAuthority.Instance?.RequestAct("revive:" + targetId);
+                    }
+                }
+                else
+                {
+                    target.Revive();
+                }
+
                 reviveHold = 0f;
             }
         }
@@ -693,22 +775,14 @@ namespace CheckoutAtDawn.Player
         {
             var capture = VoiceCapture.Local;
             var pad = Gamepad.current;
+            var pushToTalk = capture != null ? capture.PushToTalk : SaveStore.Load().pushToTalk;
+            var held = KeyBindings.Held(keyboard, "pushToTalk") || (pad != null && pad.leftTrigger.isPressed);
+            var gateOpen = VoiceRules.VoiceGateOpen(pushToTalk, held);
             var emote = VoiceRules.BandForEmote(
                 KeyBindings.Held(keyboard, "whisper") || (pad != null && pad.dpad.left.isPressed),
                 KeyBindings.Held(keyboard, "talk") || (pad != null && pad.dpad.down.isPressed),
                 KeyBindings.Held(keyboard, "shout") || (pad != null && pad.dpad.right.isPressed));
-            if (emote != VoiceRules.Silence)
-            {
-                VoiceBand = emote;
-            }
-            else if (capture != null && capture.MicReady)
-            {
-                VoiceBand = capture.Band;
-            }
-            else
-            {
-                VoiceBand = VoiceRules.Silence;
-            }
+            VoiceBand = VoiceRules.BandAfterGate(gateOpen, emote, capture != null && capture.MicReady, capture != null ? capture.Band : VoiceRules.Silence);
 
             var radius = NoiseRules.RadiusForVoice(VoiceBand, GameConfig.Current.noise.whisper, GameConfig.Current.noise.talk, GameConfig.Current.noise.shout);
             if (radius <= 0f)
