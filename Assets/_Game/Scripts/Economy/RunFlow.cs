@@ -99,6 +99,19 @@ namespace CheckoutAtDawn.Economy
                     report = "Dawn report\nFees " + dawn.RoomFees + "\nWallet " + dawn.WalletBeforeRent + "\nRent " + dawn.Rent + "\n" + (dawn.PaidRent ? "Rent paid" : "Rent missed");
                 }
 
+                if (night.LastDawn != null && night.LastDawn.Failed)
+                {
+                    panel.text = night.ResultText + "\n" + Loc.T("dawn.retry");
+                    if (PressedContinue() || remoteContinue)
+                    {
+                        remoteContinue = false;
+                        CheckoutAtDawn.Net.NightAuthority.Instance?.BroadcastScene("Hotel");
+                        SceneManager.LoadScene("Hotel");
+                    }
+
+                    return;
+                }
+
                 panel.text = DawnReport(night, session) + "\n" + Loc.T("dawn.continue");
                 if (PressedContinue() || remoteContinue)
                 {
@@ -280,7 +293,15 @@ namespace CheckoutAtDawn.Economy
 
             if (remotePhase == "dawn")
             {
-                panel.text = DawnReport(night, session) + "\n" + Loc.T("dawn.continue");
+                if (night.LastDawn != null && night.LastDawn.Failed)
+                {
+                    panel.text = night.ResultText + "\n" + Loc.T("dawn.retry");
+                }
+                else
+                {
+                    panel.text = DawnReport(night, session) + "\n" + Loc.T("dawn.continue");
+                }
+
                 if (PressedContinue()) authority?.RequestRun("continue");
                 return;
             }

@@ -54,6 +54,65 @@ namespace CheckoutAtDawn.Tests
             Assert.IsFalse(NetRules.MoveAllowed(true, 10f, 0.1f, 4f, 30f, 0.1f, 4f, 0.016f));
             Assert.IsFalse(NetRules.MoveAllowed(false, 0f, 0f, 0f, 400f, 0.1f, 4f, 0.016f));
             Assert.IsTrue(NetRules.MoveAllowed(true, 10f, 0.1f, 4f, 10.05f, 0.1f, 4f, 0.016f));
+            Assert.IsFalse(NetRules.MoveAllowed(true, 10f, 0.1f, 4f, 10f, 3.1f, 4f, 0.016f));
+            Assert.IsTrue(NetRules.MoveAllowed(true, 10f, 0.1f, 4f, 10f, 0.18f, 4f, 0.05f));
+        }
+
+        [Test]
+        public void ActAndStateMessagesUseARealRateLimit()
+        {
+            Assert.IsTrue(NetRules.RateAllowed(1f, -1f, NetRules.ActMinInterval));
+            Assert.IsFalse(NetRules.RateAllowed(1.01f, 1f, NetRules.ActMinInterval));
+            Assert.IsTrue(NetRules.RateAllowed(1f + NetRules.ActMinInterval, 1f, NetRules.ActMinInterval));
+            Assert.IsFalse(NetRules.RateAllowed(1.01f, 1f, NetRules.StateMinInterval));
+            Assert.IsTrue(NetRules.RateAllowed(1f + NetRules.StateMinInterval, 1f, NetRules.StateMinInterval));
+            Assert.IsFalse(NetRules.RateAllowed(1.001f, 1f));
+        }
+
+        [Test]
+        public void RemoteActsOutsideInteractRangeAreRejected()
+        {
+            var playerObject = new GameObject("RemoteActor");
+            var targetObject = new GameObject("DeskTarget");
+            try
+            {
+                var player = playerObject.AddComponent<CheckoutAtDawn.Player.PlayerAvatar>();
+                playerObject.transform.position = new Vector3(0f, 0.1f, 0f);
+                targetObject.transform.position = new Vector3(20f, 0.1f, 0f);
+                Assert.IsFalse(CheckoutAtDawn.Economy.NightDirector.RemoteActInRange(player, targetObject.transform));
+
+                targetObject.transform.position = new Vector3(1f, 0.1f, 0f);
+                Assert.IsTrue(CheckoutAtDawn.Economy.NightDirector.RemoteActInRange(player, targetObject.transform));
+            }
+            finally
+            {
+                Object.DestroyImmediate(playerObject);
+                Object.DestroyImmediate(targetObject);
+            }
+        }
+
+        [Test]
+        public void GoneItemTombstonesClearOnWorldReset()
+        {
+            var authorityObject = new GameObject("NightAuthority");
+            var authority = authorityObject.AddComponent<CheckoutAtDawn.Net.NightAuthority>();
+            try
+            {
+                typeof(CheckoutAtDawn.Net.NightAuthority).GetMethod("Awake", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance).Invoke(authority, null);
+                authority.MarkItemGone("Steak");
+                Assert.IsTrue(authority.ItemIsGone("Steak"));
+                authority.ResetWorldState();
+                Assert.IsFalse(authority.ItemIsGone("Steak"));
+            }
+            finally
+            {
+                if (CheckoutAtDawn.Net.NightAuthority.Instance == authority)
+                {
+                    typeof(CheckoutAtDawn.Net.NightAuthority).GetProperty("Instance").SetValue(null, null);
+                }
+
+                Object.DestroyImmediate(authorityObject);
+            }
         }
 
         [Test]

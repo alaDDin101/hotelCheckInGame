@@ -146,6 +146,10 @@ namespace CheckoutAtDawn.Net
 
             FakeSteam.Shutdown();
             RemoteCrew.Clear();
+            if (NightAuthority.Instance != null)
+            {
+                NightAuthority.Instance.ResetWorldState();
+            }
             Status = "Offline";
         }
 

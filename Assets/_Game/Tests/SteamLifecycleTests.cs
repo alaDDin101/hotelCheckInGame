@@ -51,6 +51,17 @@ namespace CheckoutAtDawn.Tests
         }
 
         [Test]
+        public void HostLobbyCreatedAfterSessionEndIsLeft()
+        {
+            FakeSteam.BindLobbyForTest(0);
+            FakeSteam.Shutdown();
+            FakeSteam.ApplyStaleHostLobbyForTest(77);
+
+            Assert.IsTrue(FakeSteam.LeaveRequested);
+            Assert.IsFalse(FakeSteam.LobbyReady);
+        }
+
+        [Test]
         public void SpacewarAppIdLimitationIsVisible()
         {
             Assert.AreEqual(480u, FakeSteam.AppId);

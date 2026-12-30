@@ -146,6 +146,7 @@ namespace CheckoutAtDawn.Net
 
             if (hostEpoch != sessionEpoch)
             {
+                LeaveFinishedHostLobby(hostTask);
                 hostTask = null;
                 return;
             }
@@ -452,16 +453,7 @@ namespace CheckoutAtDawn.Net
         {
             if (hostTask != null && hostTask.IsCompleted)
             {
-                try
-                {
-                    if (hostTask.Result.HasValue)
-                    {
-                        hostedLobby = hostTask.Result.Value.Id;
-                    }
-                }
-                catch (Exception)
-                {
-                }
+                LeaveFinishedHostLobby(hostTask);
             }
 
             if (listTask != null && listTask.IsCompleted && !string.IsNullOrEmpty(pendingJoin))
@@ -490,6 +482,38 @@ namespace CheckoutAtDawn.Net
             listTask = null;
             friendTask = null;
             pendingJoin = null;
+        }
+
+        static void LeaveFinishedHostLobby(System.Threading.Tasks.Task<Steamworks.Data.Lobby?> task)
+        {
+            if (task == null || !task.IsCompleted)
+            {
+                return;
+            }
+
+            try
+            {
+                if (task.Result.HasValue)
+                {
+                    LeaveLobbyId(task.Result.Value.Id);
+                    leaveRequested = true;
+                }
+            }
+            catch (Exception)
+            {
+            }
+        }
+
+        public static void ApplyStaleHostLobbyForTest(ulong lobbyId)
+        {
+            LeaveLobbyId(lobbyId);
+            if (lobbyId != 0)
+            {
+                leaveRequested = true;
+            }
+
+            hostedLobby = 0;
+            lobbyReady = false;
         }
 
         static void LeaveActiveLobbies()

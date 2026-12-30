@@ -47,9 +47,22 @@ namespace CheckoutAtDawn.Core.Rules
             return sender == serverClientId;
         }
 
+        public const float StateMinInterval = 1f / 30f;
+        public const float ActMinInterval = 0.05f;
+
         public static bool RateAllowed(float now, float lastAccepted)
         {
-            return lastAccepted < 0f || now > lastAccepted;
+            return RateAllowed(now, lastAccepted, StateMinInterval);
+        }
+
+        public static bool RateAllowed(float now, float lastAccepted, float minInterval)
+        {
+            if (!IsFinite(now) || !IsFinite(minInterval) || minInterval < 0f)
+            {
+                return false;
+            }
+
+            return lastAccepted < 0f || now - lastAccepted + 0.0001f >= minInterval;
         }
 
         public static bool TryParseState(string payload, out float x, out float y, out float z, out float yaw, out float pitch, out bool hasLook)
@@ -130,7 +143,7 @@ namespace CheckoutAtDawn.Core.Rules
             var dy = y - lastY;
             var dz = z - lastZ;
             var horizontal = (float)Math.Sqrt(dx * dx + dz * dz);
-            return horizontal <= maxHorizontal * dt + slack && Math.Abs(dy) <= maxVertical + slack;
+            return horizontal <= maxHorizontal * dt + slack && Math.Abs(dy) <= maxVertical * dt + slack;
         }
 
         public static bool TryClampThrowSpeed(string text, out float speed)

@@ -46,6 +46,17 @@ namespace CheckoutAtDawn.Tests
         }
 
         [Test]
+        public void MicDoesNotStartInSoloOrWhenUnused()
+        {
+            Assert.IsFalse(VoiceRules.ShouldStartMic(true, false, false, true));
+            Assert.IsFalse(VoiceRules.ShouldStartMic(true, false, false, false));
+            Assert.IsTrue(VoiceRules.ShouldStartMic(true, true, false, false));
+            Assert.IsTrue(VoiceRules.ShouldStartMic(true, false, true, false));
+            Assert.IsFalse(VoiceRules.ShouldStartMic(false, false, false, false));
+            Assert.IsTrue(VoiceRules.ShouldStartMic(false, false, false, true));
+        }
+
+        [Test]
         public void CaptureRequiresDeviceAndPermission()
         {
             Assert.IsFalse(VoiceRules.CanStartMic(0, true));
@@ -86,6 +97,9 @@ namespace CheckoutAtDawn.Tests
             StringAssert.Contains("HasUserAuthorization", capture);
             StringAssert.Contains("RequestUserAuthorization", capture);
             StringAssert.Contains("CanStartMic", capture);
+            StringAssert.Contains("ShouldStartMic", capture);
+            StringAssert.Contains("MicNeeded()", capture);
+            StringAssert.Contains("permissionRequested", capture);
             StringAssert.Contains("GateOpen()", capture);
             StringAssert.Contains("StopMic()", capture);
 

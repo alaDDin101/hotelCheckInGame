@@ -72,6 +72,7 @@ namespace CheckoutAtDawn.Economy
             var guestCount = RunModifiers.GuestCount(table.guests[NightIndex - 1]);
             rent = table.rent[NightIndex - 1];
             session.NightStarted = false;
+            CheckoutAtDawn.Net.NightAuthority.Instance?.ResetWorldState();
             InLobby = true;
             IntroRemaining = 0f;
             Application.targetFrameRate = 60;
@@ -248,7 +249,12 @@ namespace CheckoutAtDawn.Economy
 
         public void CompleteLedger()
         {
-            if (DeskGuest == null || DeskGuest.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingAtDesk)
+            CompleteLedger(DeskGuest);
+        }
+
+        public void CompleteLedger(GuestActor guest)
+        {
+            if (guest == null || guest.Phase != CheckoutAtDawn.Guests.GuestPhase.WaitingAtDesk)
             {
                 return;
             }
@@ -259,7 +265,7 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
-            DeskGuest.AssignRoom(PendingRoom);
+            guest.AssignRoom(PendingRoom);
         }
 
         public void TryGiveKeyWithoutItem(GuestActor guest)
@@ -631,7 +637,7 @@ namespace CheckoutAtDawn.Economy
                 var guestObject = GameObject.Find(targetName.Substring(4));
                 var guest = guestObject != null ? guestObject.GetComponent<CheckoutAtDawn.Guests.GuestActor>() : null;
                 var session = RunSession.Ensure();
-                if (guest != null && session.DndSigns > 0)
+                if (guest != null && session.DndSigns > 0 && RemoteActInRange(player, guest.transform))
                 {
                     session.DndSigns--;
                     guest.DndRemaining = GameConfig.Current.shop.dndSeconds;
@@ -652,10 +658,21 @@ namespace CheckoutAtDawn.Economy
                 interactable = target.GetComponentInParent<CheckoutAtDawn.Items.Interactable>();
             }
 
-            if (interactable != null && interactable.CanInteract(player))
+            if (interactable != null && interactable.CanInteract(player) && RemoteActInRange(player, interactable.transform))
             {
                 interactable.Interact(player);
             }
+        }
+
+        public static bool RemoteActInRange(CheckoutAtDawn.Player.PlayerAvatar player, Transform target)
+        {
+            if (player == null || target == null)
+            {
+                return false;
+            }
+
+            var reach = GameConfig.Current.player.interactRange + 0.75f;
+            return Vector3.Distance(player.transform.position, target.position) <= reach;
         }
 
         public int Rent
@@ -723,11 +740,6 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
-            if (DeskGuest != null)
-            {
-                return;
-            }
-
             SpawnGuest(roster[nextGuest]);
             nextGuest++;
         }
@@ -741,7 +753,10 @@ namespace CheckoutAtDawn.Economy
             go.transform.position = new Vector3(16f, height * 0.5f, 0.8f);
             go.transform.localScale = ScaleFor(typeId, height);
             var renderer = go.GetComponent<Renderer>();
-            renderer.material.color = ColorFor(typeId);
+            if (Application.isPlaying && renderer != null)
+            {
+                renderer.material.color = ColorFor(typeId);
+            }
             var agent = go.AddComponent<NavMeshAgent>();
             agent.speed = cfg.speeds.guest;
             agent.radius = 0.3f;
@@ -767,13 +782,18 @@ namespace CheckoutAtDawn.Economy
             ClearActiveEvent();
             if (early)
             {
-                LastDawn = DawnResolver.Resolve(Wallet, 0, RunModifiers.RoomFee, rent, NightIndex, RunSession.Ensure().LastNight);
                 var earlySession = RunSession.Ensure();
+                LastDawn = new DawnResult();
+                LastDawn.Failed = true;
+                LastDawn.RoomFees = 0;
+                LastDawn.WalletBeforeRent = Wallet != null ? Wallet.Coins : earlySession.Wallet;
+                LastDawn.Rent = rent;
+                LastDawn.PaidRent = false;
+                LastDawn.WonRun = false;
+                LastDawn.WalletAfter = LastDawn.WalletBeforeRent;
                 earlySession.Wallet = LastDawn.WalletAfter;
                 earlySession.NightStarted = false;
-                ResultText = LastDawn.PaidRent
-                    ? "Night ended early. Rent paid. Wallet " + LastDawn.WalletAfter
-                    : "Night ended early. Rent missed. Run lost.";
+                ResultText = Loc.T("dawn.failed");
                 return;
             }
 

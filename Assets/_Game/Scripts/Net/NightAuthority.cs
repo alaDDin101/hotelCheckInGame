@@ -63,6 +63,7 @@ namespace CheckoutAtDawn.Net
             RunPhase = "night";
             CardOffer = string.Empty;
             Votes = "0,0,0";
+            ResetWorldState();
         }
 
         void OnDestroy()
@@ -136,6 +137,25 @@ namespace CheckoutAtDawn.Net
             manager.CustomMessagingManager.RegisterNamedMessageHandler("cad-scene", OnScene);
             manager.CustomMessagingManager.RegisterNamedMessageHandler("cad-ping", OnPing);
             handlersReady = true;
+        }
+
+        public void ResetWorldState()
+        {
+            goneItems.Clear();
+            lastAct.Clear();
+        }
+
+        public bool ItemIsGone(string itemName)
+        {
+            return !string.IsNullOrEmpty(itemName) && goneItems.Contains(itemName);
+        }
+
+        public void MarkItemGone(string itemName)
+        {
+            if (!string.IsNullOrEmpty(itemName))
+            {
+                goneItems.Add(itemName);
+            }
         }
 
         public void PublishRun(string phase, string offer, string votes, float timer)
@@ -721,7 +741,7 @@ namespace CheckoutAtDawn.Net
                 last = -1f;
             }
 
-            if (!NetRules.RateAllowed(Time.time, last))
+            if (!NetRules.RateAllowed(Time.time, last, NetRules.ActMinInterval))
             {
                 return;
             }

@@ -568,6 +568,11 @@ namespace CheckoutAtDawn.Player
             }
 
             var eye = watch.transform.position + Vector3.up * GameConfig.Current.player.eyeHeight;
+            if (viewCamera.transform.parent != watch.transform)
+            {
+                viewCamera.transform.SetParent(watch.transform, true);
+            }
+
             viewCamera.transform.position = eye;
             viewCamera.transform.rotation = Quaternion.LookRotation(watch.transform.forward, Vector3.up);
         }
@@ -624,18 +629,18 @@ namespace CheckoutAtDawn.Player
             }
 
             var pivot = Motor != null && Motor.cameraPivot != null ? Motor.cameraPivot : viewCamera.transform.parent;
-            if (pivot != null && viewCamera.transform.parent == pivot)
+            if (pivot == null)
             {
-                viewCamera.transform.localPosition = Vector3.zero;
-                viewCamera.transform.localRotation = Quaternion.identity;
                 return;
             }
 
-            if (pivot != null)
+            if (viewCamera.transform.parent != pivot)
             {
-                viewCamera.transform.position = pivot.position;
-                viewCamera.transform.rotation = pivot.rotation;
+                viewCamera.transform.SetParent(pivot, false);
             }
+
+            viewCamera.transform.localPosition = Vector3.zero;
+            viewCamera.transform.localRotation = Quaternion.identity;
         }
 
         void LateUpdate()

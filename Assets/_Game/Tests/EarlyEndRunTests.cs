@@ -32,46 +32,59 @@ namespace CheckoutAtDawn.Tests
         }
 
         [Test]
-        public void EarlyEndWithCoveredRentKeepsTheRunOpenBeforeTheLastNight()
+        public void EarlyEndFailsTheNightWithoutChargingRentOrAdvancing()
         {
-            Boot(2, NightRent(2));
+            var startWallet = NightRent(2) + 40;
+            Boot(2, startWallet);
             EndBySoloLimit();
 
             Assert.IsTrue(night.NightOver);
             Assert.IsNotNull(night.LastDawn);
+            Assert.IsTrue(night.LastDawn.Failed);
             Assert.AreEqual(0, night.LastDawn.RoomFees);
-            Assert.IsTrue(night.LastDawn.PaidRent);
+            Assert.IsFalse(night.LastDawn.PaidRent);
             Assert.IsFalse(night.LastDawn.WonRun);
-            Assert.AreEqual(0, night.LastDawn.WalletAfter);
-            Assert.AreEqual(0, session.Wallet);
+            Assert.AreEqual(startWallet, night.LastDawn.WalletAfter);
+            Assert.AreEqual(startWallet, session.Wallet);
+            Assert.AreEqual(2, session.NightIndex);
             Assert.AreEqual(0, session.Stars);
-            Assert.IsTrue(RunContinues(night.LastDawn, session.NightIndex, session.LastNight));
+            Assert.IsFalse(RunContinues(night.LastDawn, session.NightIndex, session.LastNight));
+            StringAssert.Contains("failed", night.ResultText.ToLowerInvariant());
+            StringAssert.Contains("retry", night.ResultText.ToLowerInvariant());
         }
 
         [Test]
-        public void EarlyEndOnTheLastNightWinsWhenRentIsPaid()
+        public void EarlyEndOnTheLastNightDoesNotWin()
         {
             var lastNight = RunRules.LastNight(false);
-            Boot(lastNight, NightRent(lastNight) + 15);
+            var startWallet = NightRent(lastNight) + 15;
+            Boot(lastNight, startWallet);
             EndBySoloLimit();
 
-            Assert.IsTrue(night.LastDawn.PaidRent);
-            Assert.IsTrue(night.LastDawn.WonRun);
-            Assert.AreEqual(15, night.LastDawn.WalletAfter);
-            Assert.AreEqual(15, session.Wallet);
+            Assert.IsTrue(night.LastDawn.Failed);
+            Assert.IsFalse(night.LastDawn.PaidRent);
+            Assert.IsFalse(night.LastDawn.WonRun);
+            Assert.AreEqual(startWallet, night.LastDawn.WalletAfter);
+            Assert.AreEqual(startWallet, session.Wallet);
+            Assert.AreEqual(lastNight, session.NightIndex);
+            Assert.AreEqual(0, session.Stars);
             Assert.IsFalse(RunContinues(night.LastDawn, session.NightIndex, session.LastNight));
         }
 
         [Test]
-        public void EarlyEndWithoutRentLosesTheRun()
+        public void EarlyEndDoesNotSpendAWalletThatCannotCoverRent()
         {
-            Boot(1, NightRent(1) - 1);
+            var startWallet = NightRent(1) - 1;
+            Boot(1, startWallet);
             EndBySoloLimit();
 
             Assert.IsTrue(night.NightOver);
+            Assert.IsTrue(night.LastDawn.Failed);
             Assert.IsFalse(night.LastDawn.PaidRent);
             Assert.IsFalse(night.LastDawn.WonRun);
-            Assert.AreEqual(NightRent(1) - 1, night.LastDawn.WalletAfter);
+            Assert.AreEqual(startWallet, night.LastDawn.WalletAfter);
+            Assert.AreEqual(startWallet, session.Wallet);
+            Assert.AreEqual(1, session.NightIndex);
             Assert.IsFalse(RunContinues(night.LastDawn, session.NightIndex, session.LastNight));
         }
 
@@ -107,7 +120,7 @@ namespace CheckoutAtDawn.Tests
 
         static bool RunContinues(DawnResult dawn, int nightIndex, int lastNight)
         {
-            return dawn != null && dawn.PaidRent && nightIndex < lastNight;
+            return dawn != null && !dawn.Failed && dawn.PaidRent && nightIndex < lastNight;
         }
 
         static void Invoke(MonoBehaviour behaviour, string methodName)

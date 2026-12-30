@@ -78,6 +78,8 @@ namespace CheckoutAtDawn.Core
             { "dawn.stars", "Stars" },
             { "dawn.knockdowns", "Knockdowns" },
             { "dawn.continue", "Enter: continue" },
+            { "dawn.retry", "Enter: retry this night" },
+            { "dawn.failed", "Night failed. Retry this night." },
             { "cards.title", "Night card" },
             { "cards.help", "1 2 3 vote    Enter confirms" },
             { "cards.votes", "votes" },

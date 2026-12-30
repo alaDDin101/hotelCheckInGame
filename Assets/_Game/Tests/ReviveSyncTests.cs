@@ -91,6 +91,30 @@ namespace CheckoutAtDawn.Tests
             local.Revive();
 
             Assert.IsFalse(local.Downed);
+            Assert.AreSame(local.Motor.cameraPivot, camera.transform.parent);
+            Assert.AreEqual(0f, camera.transform.localPosition.sqrMagnitude, 0.0001f);
+            Assert.Less(Quaternion.Angle(camera.transform.localRotation, Quaternion.identity), 0.1f);
+        }
+
+        [Test]
+        public void ReviveReparentsTheSpectateCameraToTheLocalPivot()
+        {
+            Camera camera;
+            var local = MakeLocal(out camera);
+            var teammate = MakeRemote();
+            teammate.transform.position = new Vector3(6f, 0.1f, 2f);
+            local.ApplyNetworkDown(true);
+
+            var spectate = typeof(PlayerAvatar).GetMethod("SpectateTeammate", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(spectate);
+            spectate.Invoke(local, null);
+
+            Assert.AreSame(teammate.transform, camera.transform.parent);
+
+            local.Revive();
+
+            Assert.IsFalse(local.Downed);
+            Assert.AreSame(local.Motor.cameraPivot, camera.transform.parent);
             Assert.AreEqual(0f, camera.transform.localPosition.sqrMagnitude, 0.0001f);
             Assert.Less(Quaternion.Angle(camera.transform.localRotation, Quaternion.identity), 0.1f);
         }

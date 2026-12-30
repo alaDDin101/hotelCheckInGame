@@ -52,6 +52,21 @@ namespace CheckoutAtDawn.Core.Rules
             return deviceCount > 0 && hasPermission;
         }
 
+        public static bool ShouldStartMic(bool solo, bool preview, bool micTest, bool gateOpen)
+        {
+            if (preview || micTest)
+            {
+                return gateOpen || preview || micTest;
+            }
+
+            if (solo)
+            {
+                return false;
+            }
+
+            return gateOpen;
+        }
+
         public static bool VoiceGateOpen(bool pushToTalk, bool pushToTalkHeld)
         {
             return !pushToTalk || pushToTalkHeld;

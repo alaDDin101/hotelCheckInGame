@@ -12,6 +12,7 @@ namespace CheckoutAtDawn.Net
         static readonly Dictionary<ulong, float> lastVoice = new Dictionary<ulong, float>();
         static readonly Dictionary<ulong, float> lastSprint = new Dictionary<ulong, float>();
         static readonly Dictionary<ulong, float> lastState = new Dictionary<ulong, float>();
+        static readonly Dictionary<ulong, float> lastPoseTime = new Dictionary<ulong, float>();
         static readonly Dictionary<ulong, Vector3> lastPose = new Dictionary<ulong, Vector3>();
         static readonly HashSet<ulong> posed = new HashSet<ulong>();
         static readonly HashSet<ulong> gone = new HashSet<ulong>();
@@ -80,6 +81,7 @@ namespace CheckoutAtDawn.Net
             lastVoice.Remove(id);
             lastSprint.Remove(id);
             lastState.Remove(id);
+            lastPoseTime.Remove(id);
             lastPose.Remove(id);
             posed.Remove(id);
         }
@@ -96,6 +98,7 @@ namespace CheckoutAtDawn.Net
             lastVoice.Clear();
             lastSprint.Clear();
             lastState.Clear();
+            lastPoseTime.Clear();
             lastPose.Clear();
             posed.Clear();
             gone.Clear();
@@ -181,7 +184,7 @@ namespace CheckoutAtDawn.Net
                 last = -1f;
             }
 
-            if (!NetRules.RateAllowed(now, last))
+            if (!NetRules.RateAllowed(now, last, NetRules.StateMinInterval))
             {
                 return;
             }
@@ -207,13 +210,15 @@ namespace CheckoutAtDawn.Net
             if (!acceptPose)
             {
                 lastPose.Remove(id);
+                lastPoseTime.Remove(id);
                 EmitNoise(id, player);
                 return;
             }
 
             Vector3 previous;
             var hasLast = lastPose.TryGetValue(id, out previous);
-            var dt = hasLast ? now - last : 0f;
+            float acceptedAt;
+            var dt = hasLast && lastPoseTime.TryGetValue(id, out acceptedAt) ? now - acceptedAt : 0f;
             if (!NetRules.MoveAllowed(hasLast, previous.x, previous.y, previous.z, x, y, z, dt))
             {
                 return;
@@ -231,6 +236,7 @@ namespace CheckoutAtDawn.Net
 
             posed.Add(id);
             lastPose[id] = player.transform.position;
+            lastPoseTime[id] = now;
             EmitNoise(id, player);
         }
 

@@ -220,7 +220,7 @@ namespace CheckoutAtDawn.Guests
 
             if (Phase == GuestPhase.WaitingAtDesk)
             {
-                night.CompleteLedger();
+                night.CompleteLedger(this);
                 return;
             }
 
@@ -675,7 +675,14 @@ namespace CheckoutAtDawn.Guests
             var col = ring.GetComponent<Collider>();
             if (col != null)
             {
-                Destroy(col);
+                if (Application.isPlaying)
+                {
+                    Destroy(col);
+                }
+                else
+                {
+                    DestroyImmediate(col);
+                }
             }
 
             angerRing = ring.transform;

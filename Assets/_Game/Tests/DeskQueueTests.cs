@@ -66,11 +66,71 @@ namespace CheckoutAtDawn.Tests
             Assert.AreSame(second, night.DeskGuest);
             Assert.AreEqual(GuestPhase.WaitingAtDesk, second.Phase);
 
-            night.CompleteLedger();
+            night.CompleteLedger(second);
 
             Assert.AreSame(second, night.DeskGuest);
             Assert.AreEqual(GuestPhase.WaitingForKey, second.Phase);
             Assert.GreaterOrEqual(second.RoomNumber, 101);
+        }
+
+        [Test]
+        public void LedgerActsOnTheGuestThatWasInteractedWith()
+        {
+            var first = MakeWaitingGuest(firstObject, "mummy");
+            var second = MakeWaitingGuest(secondObject, "vampire");
+
+            night.NotifyGuestAtDesk(first);
+            night.NotifyGuestAtDesk(second);
+            Assert.AreSame(first, night.DeskGuest);
+
+            night.CompleteLedger(second);
+
+            Assert.AreEqual(GuestPhase.WaitingAtDesk, first.Phase);
+            Assert.AreEqual(0, first.RoomNumber);
+            Assert.AreEqual(GuestPhase.WaitingForKey, second.Phase);
+            Assert.GreaterOrEqual(second.RoomNumber, 101);
+            Assert.AreSame(first, night.DeskGuest);
+        }
+
+        [Test]
+        public void SecondGuestCanSpawnAndQueueWhileDeskGuestExists()
+        {
+            var sessionObject = new GameObject("RunSession");
+            var session = sessionObject.AddComponent<RunSession>();
+            typeof(RunSession).GetProperty("Instance").SetValue(null, session);
+            session.BeginSolo(false);
+            session.NightIndex = 1;
+            session.PlayerCount = 1;
+            session.Wallet = 200;
+
+            InvokeNamed(night, "BootNight");
+            night.PilotStart();
+            night.Clock.SetElapsed(GameConfig.Current.night.arrivalWindow);
+
+            var first = MakeWaitingGuest(firstObject, "mummy");
+            night.NotifyGuestAtDesk(first);
+            Assert.AreSame(first, night.DeskGuest);
+
+            var before = night.Guests.Count;
+            InvokeNamed(night, "TrySpawnGuest");
+
+            Assert.Greater(night.Guests.Count, before);
+            var spawned = night.Guests[night.Guests.Count - 1];
+            Assert.IsNotNull(spawned);
+            spawned.Phase = GuestPhase.WaitingAtDesk;
+            night.NotifyGuestAtDesk(spawned);
+            Assert.AreSame(first, night.DeskGuest);
+
+            night.NotifyGuestLeftDesk(first);
+            Assert.AreSame(spawned, night.DeskGuest);
+
+            if (spawned != null)
+            {
+                Object.DestroyImmediate(spawned.gameObject);
+            }
+
+            Object.DestroyImmediate(sessionObject);
+            typeof(RunSession).GetProperty("Instance").SetValue(null, null);
         }
 
         [Test]
@@ -88,7 +148,7 @@ namespace CheckoutAtDawn.Tests
 
             Assert.AreEqual(GuestPhase.Rampaging, first.Phase);
             Assert.AreSame(second, night.DeskGuest);
-            night.CompleteLedger();
+            night.CompleteLedger(second);
             Assert.AreEqual(GuestPhase.WaitingForKey, second.Phase);
             Assert.GreaterOrEqual(second.RoomNumber, 101);
 
@@ -97,7 +157,7 @@ namespace CheckoutAtDawn.Tests
             night.NotifyGuestLeftDesk(second);
 
             Assert.AreSame(first, night.DeskGuest);
-            night.CompleteLedger();
+            night.CompleteLedger(first);
             Assert.AreEqual(GuestPhase.WaitingForKey, first.Phase);
             Assert.GreaterOrEqual(first.RoomNumber, 101);
         }
@@ -113,6 +173,13 @@ namespace CheckoutAtDawn.Tests
         static void InvokeAwake(NightDirector director)
         {
             var method = typeof(NightDirector).GetMethod("Awake", BindingFlags.NonPublic | BindingFlags.Instance);
+            Assert.IsNotNull(method);
+            method.Invoke(director, null);
+        }
+
+        static void InvokeNamed(NightDirector director, string methodName)
+        {
+            var method = typeof(NightDirector).GetMethod(methodName, BindingFlags.NonPublic | BindingFlags.Instance);
             Assert.IsNotNull(method);
             method.Invoke(director, null);
         }

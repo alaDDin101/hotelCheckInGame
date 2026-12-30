@@ -19,6 +19,7 @@ namespace CheckoutAtDawn.Player
         float talkLevel;
         float noiseFloor;
         bool preview;
+        bool permissionRequested;
         readonly float[] samples = new float[256];
 
         public static void EnsurePreview()
@@ -45,6 +46,15 @@ namespace CheckoutAtDawn.Player
             return VoiceRules.VoiceGateOpen(PushToTalk, held);
         }
 
+        public bool MicNeeded()
+        {
+            var session = RunSession.Instance;
+            var solo = session == null || session.Mode == SessionMode.Solo;
+            var night = CheckoutAtDawn.Economy.NightDirector.Instance;
+            var micTest = night != null && night.MicTest;
+            return VoiceRules.ShouldStartMic(solo, preview, micTest, GateOpen());
+        }
+
         void Awake()
         {
             Local = this;
@@ -62,7 +72,7 @@ namespace CheckoutAtDawn.Player
 
         void Start()
         {
-            if (preview || GateOpen())
+            if (MicNeeded())
             {
                 TryStartMic();
             }
@@ -79,7 +89,7 @@ namespace CheckoutAtDawn.Player
 
         void Update()
         {
-            if (!preview && !GateOpen())
+            if (!MicNeeded())
             {
                 Band = VoiceRules.Silence;
                 LevelDbfs = -80f;
@@ -115,7 +125,7 @@ namespace CheckoutAtDawn.Player
 
         public byte[] TakePacket(int rate, float seconds)
         {
-            if (!preview && !GateOpen())
+            if (!MicNeeded())
             {
                 return null;
             }
@@ -168,8 +178,9 @@ namespace CheckoutAtDawn.Player
             var devices = Microphone.devices;
             var count = devices == null ? 0 : devices.Length;
             var permitted = Application.HasUserAuthorization(UserAuthorization.Microphone);
-            if (count > 0 && !permitted)
+            if (count > 0 && !permitted && !permissionRequested)
             {
+                permissionRequested = true;
                 Application.RequestUserAuthorization(UserAuthorization.Microphone);
                 permitted = Application.HasUserAuthorization(UserAuthorization.Microphone);
             }
