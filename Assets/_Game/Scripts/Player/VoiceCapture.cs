@@ -18,6 +18,7 @@ namespace CheckoutAtDawn.Player
         string device;
         float talkLevel;
         float noiseFloor;
+        bool preview;
         readonly float[] samples = new float[256];
 
         public static void EnsurePreview()
@@ -32,9 +33,22 @@ namespace CheckoutAtDawn.Player
             go.AddComponent<VoiceCapture>();
         }
 
+        public bool GateOpen()
+        {
+            if (preview)
+            {
+                return true;
+            }
+
+            var keyboard = Keyboard.current;
+            var held = KeyBindings.Held(keyboard, "pushToTalk") || (Gamepad.current != null && Gamepad.current.leftTrigger.isPressed);
+            return VoiceRules.VoiceGateOpen(PushToTalk, held);
+        }
+
         void Awake()
         {
             Local = this;
+            preview = gameObject.name == "VoicePreview";
             Band = VoiceRules.Silence;
             var save = SaveStore.Load();
             talkLevel = save.talkLevel;
@@ -48,24 +62,15 @@ namespace CheckoutAtDawn.Player
 
         void Start()
         {
-            if (Microphone.devices == null || Microphone.devices.Length == 0)
+            if (preview || GateOpen())
             {
-                MicReady = false;
-                return;
+                TryStartMic();
             }
-
-            device = Microphone.devices[0];
-            clip = Microphone.Start(device, true, 1, 16000);
-            MicReady = clip != null;
         }
 
         void OnDestroy()
         {
-            if (MicReady)
-            {
-                Microphone.End(device);
-            }
-
+            StopMic();
             if (Local == this)
             {
                 Local = null;
@@ -74,16 +79,18 @@ namespace CheckoutAtDawn.Player
 
         void Update()
         {
-            var keyboard = Keyboard.current;
-            if (PushToTalk && !KeyBindings.Held(keyboard, "pushToTalk") && (Gamepad.current == null || !Gamepad.current.leftTrigger.isPressed))
+            if (!preview && !GateOpen())
             {
                 Band = VoiceRules.Silence;
                 LevelDbfs = -80f;
+                StopMic();
                 return;
             }
 
-            if (!MicReady || clip == null)
+            if (!TryStartMic())
             {
+                Band = VoiceRules.Silence;
+                LevelDbfs = -80f;
                 return;
             }
 
@@ -108,7 +115,12 @@ namespace CheckoutAtDawn.Player
 
         public byte[] TakePacket(int rate, float seconds)
         {
-            if (!MicReady || clip == null || rate <= 0 || seconds <= 0f)
+            if (!preview && !GateOpen())
+            {
+                return null;
+            }
+
+            if (!TryStartMic() || clip == null || rate <= 0 || seconds <= 0f)
             {
                 return null;
             }
@@ -144,6 +156,47 @@ namespace CheckoutAtDawn.Player
             save.talkLevel = talk;
             save.noiseFloor = floor;
             SaveStore.Write(save);
+        }
+
+        bool TryStartMic()
+        {
+            if (MicReady && clip != null)
+            {
+                return true;
+            }
+
+            var devices = Microphone.devices;
+            var count = devices == null ? 0 : devices.Length;
+            var permitted = Application.HasUserAuthorization(UserAuthorization.Microphone);
+            if (count > 0 && !permitted)
+            {
+                Application.RequestUserAuthorization(UserAuthorization.Microphone);
+                permitted = Application.HasUserAuthorization(UserAuthorization.Microphone);
+            }
+
+            if (!VoiceRules.CanStartMic(count, permitted))
+            {
+                MicReady = false;
+                return false;
+            }
+
+            device = devices[0];
+            clip = Microphone.Start(device, true, 1, 16000);
+            MicReady = clip != null;
+            return MicReady;
+        }
+
+        void StopMic()
+        {
+            if (!MicReady)
+            {
+                clip = null;
+                return;
+            }
+
+            Microphone.End(device);
+            MicReady = false;
+            clip = null;
         }
     }
 }

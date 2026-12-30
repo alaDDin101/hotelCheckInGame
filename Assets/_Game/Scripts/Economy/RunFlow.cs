@@ -72,15 +72,15 @@ namespace CheckoutAtDawn.Economy
 
             if (phase == "night")
             {
-                if (!string.IsNullOrEmpty(night.ActiveEvent))
+                if (night.NightOver)
+                {
+                    phase = "dawn";
+                }
+                else if (!string.IsNullOrEmpty(night.ActiveEvent))
                 {
                     panel.text = night.ActiveEvent == EventRules.Blackout
                         ? Loc.T("event.blackout")
                         : Loc.T("event.phone");
-                }
-                else if (night.NightOver)
-                {
-                    phase = "dawn";
                 }
                 else
                 {
@@ -109,7 +109,7 @@ namespace CheckoutAtDawn.Economy
                     }
                     else
                     {
-                        session.CardOffer = CardRules.Offer(session.Cards.ToArray(), session.NightIndex * 17 + session.Wallet);
+                        session.CardOffer = CardRules.Offer(session.Cards.ToArray(), RunSeedRules.CardSeed(session.RunSeed, session.NightIndex, session.Wallet));
                         votes = new int[3];
                         voteTimer = GameConfig.Current.run.voteSeconds;
                         phase = "cards";
@@ -209,22 +209,33 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
-            if (phase == "cards" && authority.PendingVote >= 0 && authority.PendingVote < votes.Length)
+            authority.DropStalePending(phase);
+
+            if (phase == "cards")
             {
-                votes[authority.PendingVote]++;
-                authority.PendingVote = -1;
+                int vote;
+                while (authority.TryDequeueVote(out vote))
+                {
+                    if (vote >= 0 && vote < votes.Length)
+                    {
+                        votes[vote]++;
+                    }
+                }
             }
 
-            if (phase == "shop" && !string.IsNullOrEmpty(authority.PendingBuy))
+            if (phase == "shop")
             {
-                Buy(session, authority.PendingBuy);
-                authority.PendingBuy = null;
+                string item;
+                while (authority.TryDequeueBuy(out item))
+                {
+                    Buy(session, item);
+                }
             }
 
-            if (authority.PendingContinue || authority.PendingReady)
+            var remoteReady = phase == "shop" && authority.ConsumeReady();
+            if (authority.PendingContinue || remoteReady)
             {
                 authority.PendingContinue = false;
-                authority.PendingReady = false;
                 remoteContinue = true;
             }
 
@@ -245,19 +256,19 @@ namespace CheckoutAtDawn.Economy
             var remotePhase = authority != null ? authority.RunPhase : "night";
             if (remotePhase == "night")
             {
-                if (!string.IsNullOrEmpty(night.ActiveEvent))
-                {
-                    panel.text = night.ActiveEvent == EventRules.Blackout
-                        ? Loc.T("event.blackout")
-                        : Loc.T("event.phone");
-                }
-                else if (night.NightOver)
+                if (night.NightOver)
                 {
                     panel.text = night.ResultText + "\n" + Loc.T("dawn.continue");
                     if (PressedContinue())
                     {
                         authority?.RequestRun("continue");
                     }
+                }
+                else if (!string.IsNullOrEmpty(night.ActiveEvent))
+                {
+                    panel.text = night.ActiveEvent == EventRules.Blackout
+                        ? Loc.T("event.blackout")
+                        : Loc.T("event.phone");
                 }
                 else
                 {
@@ -457,12 +468,13 @@ namespace CheckoutAtDawn.Economy
             var price = Price(id);
             var stock = id == "tea" ? GameConfig.Current.shop.teaMax - session.TeaStock : Owned(session, id) ? 0 : 1;
             if (id == "dndSign") stock = 1;
-            if (!ShopRules.CanBuy(session.Wallet, price, stock))
+            var wallet = session.Wallet;
+            if (!ShopRules.TryBuy(ref wallet, price, stock))
             {
                 return;
             }
 
-            session.Wallet -= price;
+            session.Wallet = wallet;
             if (id == "tea") session.TeaStock++;
             else if (id == "dndSign") session.DndSigns++;
             else if (id == "softShoes") session.SoftShoes = true;

@@ -14,7 +14,7 @@ namespace CheckoutAtDawn.Core
             { "menu.demo", "4  Solo demo nights 1-2" },
             { "menu.settings", "5  Settings" },
             { "menu.quit", "6  Quit" },
-            { "menu.pad", "D-pad choose    A confirm" },
+            { "menu.pad", "Arrows choose    Enter confirm    1-6 jump" },
             { "menu.joinPrompt", "Join code" },
             { "menu.back", "Esc back" },
             { "menu.friendsNone", "No friend lobbies yet" },
@@ -35,6 +35,7 @@ namespace CheckoutAtDawn.Core
             { "lobby.leave", "Esc leave" },
             { "lobby.inviteSteam", "Steam invite opened" },
             { "lobby.inviteOffline", "Share the lobby code. Steam invite needs Steam." },
+            { "lobby.spacewar", "Steam AppId 480 is Spacewar. Public lobbies are shared. A real AppId is required before external tests." },
             { "intro.night", "Night" },
             { "intro.guests", "guests" },
             { "intro.rent", "rent" },
@@ -142,6 +143,7 @@ namespace CheckoutAtDawn.Core
             { "prompt.stove", "E: Use stove" },
             { "prompt.cooking", "Cooking steak..." },
             { "prompt.cooked", "E: Take cooked steak" },
+            { "prompt.burnt", "E: Take burnt steak" },
             { "guest.asks", "asks for" }
         };
 

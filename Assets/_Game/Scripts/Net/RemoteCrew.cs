@@ -1,5 +1,4 @@
 using System.Collections.Generic;
-using System.Globalization;
 using CheckoutAtDawn.Core;
 using CheckoutAtDawn.Core.Rules;
 using CheckoutAtDawn.Player;
@@ -12,16 +11,105 @@ namespace CheckoutAtDawn.Net
         static readonly Dictionary<ulong, PlayerAvatar> players = new Dictionary<ulong, PlayerAvatar>();
         static readonly Dictionary<ulong, float> lastVoice = new Dictionary<ulong, float>();
         static readonly Dictionary<ulong, float> lastSprint = new Dictionary<ulong, float>();
+        static readonly Dictionary<ulong, float> lastState = new Dictionary<ulong, float>();
+        static readonly Dictionary<ulong, Vector3> lastPose = new Dictionary<ulong, Vector3>();
+        static readonly HashSet<ulong> posed = new HashSet<ulong>();
+        static readonly HashSet<ulong> gone = new HashSet<ulong>();
 
         public static IEnumerable<KeyValuePair<ulong, PlayerAvatar>> All
         {
             get { return players; }
         }
 
-        public static PlayerAvatar PlayerFor(ulong id)
+        public static bool TryGet(ulong id, out PlayerAvatar player)
+        {
+            return players.TryGetValue(id, out player) && player != null;
+        }
+
+        public static bool TryGetId(PlayerAvatar player, out ulong id)
+        {
+            foreach (var pair in players)
+            {
+                if (pair.Value == player)
+                {
+                    id = pair.Key;
+                    return true;
+                }
+            }
+
+            id = 0;
+            return false;
+        }
+
+        public static PlayerAvatar Existing(ulong id)
+        {
+            PlayerAvatar player;
+            if (TryGet(id, out player))
+            {
+                return player;
+            }
+
+            return null;
+        }
+
+        public static bool IsGone(ulong id)
+        {
+            return gone.Contains(id);
+        }
+
+        public static void Allow(ulong id)
+        {
+            gone.Remove(id);
+        }
+
+        public static void Forget(ulong id)
+        {
+            gone.Add(id);
+            Drop(id);
+        }
+
+        public static void Drop(ulong id)
         {
             PlayerAvatar player;
             if (players.TryGetValue(id, out player) && player != null)
+            {
+                Object.Destroy(player.gameObject);
+            }
+
+            players.Remove(id);
+            lastVoice.Remove(id);
+            lastSprint.Remove(id);
+            lastState.Remove(id);
+            lastPose.Remove(id);
+            posed.Remove(id);
+        }
+
+        public static void Clear()
+        {
+            var ids = new List<ulong>(players.Keys);
+            for (var i = 0; i < ids.Count; i++)
+            {
+                Drop(ids[i]);
+            }
+
+            players.Clear();
+            lastVoice.Clear();
+            lastSprint.Clear();
+            lastState.Clear();
+            lastPose.Clear();
+            posed.Clear();
+            gone.Clear();
+        }
+
+        public static PlayerAvatar PlayerFor(ulong id)
+        {
+            if (gone.Contains(id))
+            {
+                return null;
+            }
+
+            PlayerAvatar player;
+            if (TryGet(id, out player))
             {
                 return player;
             }
@@ -70,17 +158,42 @@ namespace CheckoutAtDawn.Net
 
         public static void Apply(ulong id, string payload)
         {
-            var player = PlayerFor(id);
-            var parts = payload.Split('|');
-            if (parts.Length < 7)
+            if (gone.Contains(id))
             {
                 return;
             }
 
-            player.transform.position = new Vector3(
-                float.Parse(parts[0], CultureInfo.InvariantCulture),
-                float.Parse(parts[1], CultureInfo.InvariantCulture),
-                float.Parse(parts[2], CultureInfo.InvariantCulture));
+            float x;
+            float y;
+            float z;
+            float yaw;
+            float pitch;
+            bool hasLook;
+            if (!NetRules.TryParseState(payload, out x, out y, out z, out yaw, out pitch, out hasLook))
+            {
+                return;
+            }
+
+            var now = Time.time;
+            float last;
+            if (!lastState.TryGetValue(id, out last))
+            {
+                last = -1f;
+            }
+
+            if (!NetRules.RateAllowed(now, last))
+            {
+                return;
+            }
+
+            lastState[id] = now;
+            var player = PlayerFor(id);
+            if (player == null)
+            {
+                return;
+            }
+
+            var parts = payload.Split('|');
             if (player.flashlight != null)
             {
                 player.flashlight.enabled = parts[3] == "1";
@@ -88,16 +201,36 @@ namespace CheckoutAtDawn.Net
 
             player.RemoteSprinting = parts[4] == "1";
             player.SetVoiceBand(parts[5]);
-            player.RemoteDowned = parts[6] == "1";
-            if (parts.Length >= 9)
+            var clientDown = parts[6] == "1";
+            player.ApplyNetworkDown(clientDown);
+            var acceptPose = !posed.Contains(id) || (!player.Downed && !clientDown);
+            if (!acceptPose)
             {
-                player.transform.rotation = Quaternion.Euler(0f, float.Parse(parts[7], CultureInfo.InvariantCulture), 0f);
+                lastPose.Remove(id);
+                EmitNoise(id, player);
+                return;
+            }
+
+            Vector3 previous;
+            var hasLast = lastPose.TryGetValue(id, out previous);
+            var dt = hasLast ? now - last : 0f;
+            if (!NetRules.MoveAllowed(hasLast, previous.x, previous.y, previous.z, x, y, z, dt))
+            {
+                return;
+            }
+
+            player.transform.position = new Vector3(x, y, z);
+            if (hasLook)
+            {
+                player.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
                 if (player.viewCamera != null)
                 {
-                    player.viewCamera.transform.localRotation = Quaternion.Euler(float.Parse(parts[8], CultureInfo.InvariantCulture), 0f, 0f);
+                    player.viewCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
                 }
             }
 
+            posed.Add(id);
+            lastPose[id] = player.transform.position;
             EmitNoise(id, player);
         }
 
@@ -108,14 +241,22 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            player.transform.position = new Vector3(
-                float.Parse(bits[2], CultureInfo.InvariantCulture),
-                float.Parse(bits[3], CultureInfo.InvariantCulture),
-                float.Parse(bits[4], CultureInfo.InvariantCulture));
-            player.transform.rotation = Quaternion.Euler(0f, float.Parse(bits[5], CultureInfo.InvariantCulture), 0f);
+            float x;
+            float y;
+            float z;
+            float yaw;
+            float pitch;
+            if (!NetRules.TryParseFloat(bits[2], out x) || !NetRules.TryParseFloat(bits[3], out y) || !NetRules.TryParseFloat(bits[4], out z)
+                || !NetRules.TryParseFloat(bits[5], out yaw) || !NetRules.TryParseFloat(bits[6], out pitch))
+            {
+                return;
+            }
+
+            player.transform.position = new Vector3(x, y, z);
+            player.transform.rotation = Quaternion.Euler(0f, yaw, 0f);
             if (player.viewCamera != null)
             {
-                player.viewCamera.transform.localRotation = Quaternion.Euler(float.Parse(bits[6], CultureInfo.InvariantCulture), 0f, 0f);
+                player.viewCamera.transform.localRotation = Quaternion.Euler(pitch, 0f, 0f);
             }
 
             if (player.flashlight != null)
@@ -125,7 +266,7 @@ namespace CheckoutAtDawn.Net
 
             player.RemoteSprinting = bits[8] == "1";
             player.SetVoiceBand(bits[9]);
-            player.RemoteDowned = bits[10] == "1";
+            player.ApplyNetworkDown(bits[10] == "1");
         }
 
         public static void TickAll()

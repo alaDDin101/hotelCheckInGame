@@ -17,6 +17,8 @@ MonoBehaviour:
     arrivalWindow: 240
     lastRequestAt: 450
     eventAt: 200
+    eventAtMin: 160
+    eventAtMax: 280
   players:
   - count: 1
     guests: 0300000004000000040000000500000005000000i

@@ -294,6 +294,13 @@ namespace CheckoutAtDawn.Economy
                 return;
             }
 
+            if (stove.cooking != null && stove.cooking.itemId == ItemIds.BurntSteak && player.Inventory.HasFreeSlot())
+            {
+                Teleport(player, stove.transform.position + Vector3.back);
+                stove.Interact(player);
+                return;
+            }
+
             if (stove.cooking != null && stove.cooking.itemId == ItemIds.CookedSteak)
             {
                 Teleport(player, stove.transform.position + Vector3.back);

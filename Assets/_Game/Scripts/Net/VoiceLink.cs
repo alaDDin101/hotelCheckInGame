@@ -16,6 +16,7 @@ namespace CheckoutAtDawn.Net
         bool steamVoice;
         float sendTimer;
         readonly System.Collections.Generic.Dictionary<ulong, VoiceSpeaker> speakers = new System.Collections.Generic.Dictionary<ulong, VoiceSpeaker>();
+        readonly System.Collections.Generic.Dictionary<ulong, float> lastPacket = new System.Collections.Generic.Dictionary<ulong, float>();
 
         void Awake()
         {
@@ -90,7 +91,8 @@ namespace CheckoutAtDawn.Net
             kind = 0;
             rate = GameConfig.Current.voice.offlineRate;
             var player = PlayerAvatar.Local;
-            if (player == null || player.Downed || player.VoiceBand == VoiceRules.Silence)
+            var captureGate = VoiceCapture.Local;
+            if (player == null || player.Downed || player.VoiceBand == VoiceRules.Silence || (captureGate != null && !captureGate.GateOpen()))
             {
                 StopSteamVoice();
                 return false;
@@ -159,15 +161,15 @@ namespace CheckoutAtDawn.Net
 
         void OnVoice(ulong sender, FastBufferReader reader)
         {
-            ulong speaker;
+            ulong claimed;
             byte kind;
             int rate;
             int length;
-            reader.ReadValueSafe(out speaker);
+            reader.ReadValueSafe(out claimed);
             reader.ReadValueSafe(out kind);
             reader.ReadValueSafe(out rate);
             reader.ReadValueSafe(out length);
-            if (length <= 0 || length > 8192)
+            if (length <= 0 || length > 8192 || !VoiceRules.SampleRateAllowed(rate))
             {
                 return;
             }
@@ -175,12 +177,60 @@ namespace CheckoutAtDawn.Net
             var payload = new byte[length];
             reader.ReadBytesSafe(ref payload, length);
             var manager = GameNetwork.Manager;
-            if (manager != null && manager.IsServer && sender != NetworkManager.ServerClientId)
+            ulong speaker;
+            if (manager == null || !VoiceRules.TryResolveSpeaker(manager.IsServer, sender, claimed, NetworkManager.ServerClientId, out speaker))
+            {
+                return;
+            }
+
+            var connected = IsConnected(manager, speaker);
+            if (!connected)
+            {
+                return;
+            }
+
+            if (speaker != manager.LocalClientId && !VoiceRules.SpeakerAllowed(speaker, manager.LocalClientId, connected))
+            {
+                return;
+            }
+
+            float last;
+            if (!lastPacket.TryGetValue(speaker, out last))
+            {
+                last = -1f;
+            }
+
+            var packetSeconds = GameConfig.Current != null ? GameConfig.Current.voice.packetSeconds : 0.1f;
+            if (!VoiceRules.PacketAllowed(Time.time, last, packetSeconds))
+            {
+                return;
+            }
+
+            lastPacket[speaker] = Time.time;
+            if (manager.IsServer && sender != NetworkManager.ServerClientId)
             {
                 Relay(manager, speaker, kind, rate, payload, sender);
             }
 
             Play(speaker, kind, rate, payload);
+        }
+
+        static bool IsConnected(NetworkManager manager, ulong speaker)
+        {
+            if (manager == null)
+            {
+                return false;
+            }
+
+            foreach (var id in manager.ConnectedClientsIds)
+            {
+                if (id == speaker)
+                {
+                    return true;
+                }
+            }
+
+            return false;
         }
 
         void Relay(NetworkManager manager, ulong speaker, byte kind, int rate, byte[] payload, ulong except)
@@ -224,22 +274,8 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
-            PlayerAvatar avatar = null;
-            if (manager != null && speaker == manager.LocalClientId)
-            {
-                return;
-            }
-
-            if (manager != null && manager.IsServer)
-            {
-                avatar = RemoteCrew.PlayerFor(speaker);
-            }
-            else
-            {
-                avatar = RemoteCrew.PlayerFor(speaker);
-            }
-
-            if (avatar == null || !avatar.RemoteControlled)
+            PlayerAvatar avatar;
+            if (!RemoteCrew.TryGet(speaker, out avatar) || avatar == null || !avatar.RemoteControlled)
             {
                 return;
             }

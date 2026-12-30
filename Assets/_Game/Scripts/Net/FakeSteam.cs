@@ -6,12 +6,23 @@ namespace CheckoutAtDawn.Net
 {
     public static class FakeSteam
     {
+        public const uint AppId = 480;
+        public const uint SpacewarAppId = 480;
+
         static bool tried;
         static bool ready;
+        static bool quitHooked;
+        static bool leaveRequested;
         static string hostedCode;
         static ulong hostedLobby;
+        static ulong joinedLobby;
         static ulong hostSteamId;
+        static ulong localSteamId;
         static bool lobbyReady;
+        static int sessionEpoch;
+        static int hostEpoch;
+        static int joinEpoch;
+        static int friendEpoch;
         static System.Threading.Tasks.Task<Steamworks.Data.Lobby?> hostTask;
         static System.Threading.Tasks.Task<Steamworks.Data.Lobby[]> listTask;
         static string pendingJoin;
@@ -33,8 +44,27 @@ namespace CheckoutAtDawn.Net
             get { return lobbyReady; }
         }
 
+        public static bool LeaveRequested
+        {
+            get { return leaveRequested; }
+        }
+
+        public static bool UsingSpacewarAppId
+        {
+            get { return AppId == SpacewarAppId; }
+        }
+
+        public static string SpacewarLimitation
+        {
+            get
+            {
+                return "Steam AppId 480 is Spacewar. Public lobbies are shared with Spacewar. A real Steam AppId is required before external tests.";
+            }
+        }
+
         public static bool TryInit()
         {
+            HookQuit();
             if (tried)
             {
                 return ready;
@@ -45,13 +75,18 @@ namespace CheckoutAtDawn.Net
             {
                 if (!Steamworks.SteamClient.IsValid)
                 {
-                    Steamworks.SteamClient.Init(480, false);
+                    Steamworks.SteamClient.Init(AppId, false);
                 }
 
                 ready = Steamworks.SteamClient.IsValid;
                 if (ready)
                 {
-                    hostSteamId = Steamworks.SteamClient.SteamId;
+                    localSteamId = Steamworks.SteamClient.SteamId;
+                    hostSteamId = localSteamId;
+                    if (UsingSpacewarAppId)
+                    {
+                        Debug.LogWarning(SpacewarLimitation);
+                    }
                 }
             }
             catch (Exception e)
@@ -93,6 +128,7 @@ namespace CheckoutAtDawn.Net
 
             try
             {
+                hostEpoch = sessionEpoch;
                 hostTask = Steamworks.SteamMatchmaking.CreateLobbyAsync(4);
             }
             catch (Exception e)
@@ -108,6 +144,12 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
+            if (hostEpoch != sessionEpoch)
+            {
+                hostTask = null;
+                return;
+            }
+
             try
             {
                 if (hostTask.Result.HasValue)
@@ -119,6 +161,10 @@ namespace CheckoutAtDawn.Net
                     hostedLobby = lobby.Id;
                     hostSteamId = Steamworks.SteamClient.SteamId;
                     lobbyReady = hostedLobby != 0;
+                    if (UsingSpacewarAppId)
+                    {
+                        Debug.LogWarning("Hosting a public Spacewar lobby because AppId is 480.");
+                    }
                 }
             }
             catch (Exception e)
@@ -139,6 +185,7 @@ namespace CheckoutAtDawn.Net
             pendingJoin = code;
             try
             {
+                joinEpoch = sessionEpoch;
                 listTask = Steamworks.SteamMatchmaking.LobbyList.WithKeyValue("code", code).RequestAsync();
             }
             catch (Exception e)
@@ -156,6 +203,13 @@ namespace CheckoutAtDawn.Net
                 return;
             }
 
+            if (joinEpoch != sessionEpoch)
+            {
+                listTask = null;
+                pendingJoin = null;
+                return;
+            }
+
             try
             {
                 var lobbies = listTask.Result;
@@ -166,6 +220,7 @@ namespace CheckoutAtDawn.Net
                         if (lobby.GetData("code") == pendingJoin)
                         {
                             hostSteamId = lobby.Owner.Id;
+                            joinedLobby = lobby.Id;
                             lobby.Join();
                             lobbyReady = true;
                             break;
@@ -193,6 +248,7 @@ namespace CheckoutAtDawn.Net
             {
                 try
                 {
+                    friendEpoch = sessionEpoch;
                     friendTask = Steamworks.SteamMatchmaking.LobbyList.RequestAsync();
                 }
                 catch (Exception)
@@ -208,6 +264,12 @@ namespace CheckoutAtDawn.Net
         {
             if (friendTask == null || !friendTask.IsCompleted)
             {
+                return;
+            }
+
+            if (friendEpoch != sessionEpoch)
+            {
+                friendTask = null;
                 return;
             }
 
@@ -341,9 +403,31 @@ namespace CheckoutAtDawn.Net
 
         public static void Shutdown()
         {
+            EndSession();
+        }
+
+        public static void EndSession()
+        {
+            sessionEpoch++;
+            CancelPendingTasks();
+            LeaveActiveLobbies();
             hostedCode = null;
             hostedLobby = 0;
+            joinedLobby = 0;
             lobbyReady = false;
+            if (ready)
+            {
+                hostSteamId = localSteamId;
+            }
+            else
+            {
+                tried = false;
+            }
+        }
+
+        public static void Quit()
+        {
+            EndSession();
             if (!ready)
             {
                 tried = false;
@@ -360,6 +444,107 @@ namespace CheckoutAtDawn.Net
 
             ready = false;
             tried = false;
+            localSteamId = 0;
+            hostSteamId = 0;
+        }
+
+        static void CancelPendingTasks()
+        {
+            if (hostTask != null && hostTask.IsCompleted)
+            {
+                try
+                {
+                    if (hostTask.Result.HasValue)
+                    {
+                        hostedLobby = hostTask.Result.Value.Id;
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            if (listTask != null && listTask.IsCompleted && !string.IsNullOrEmpty(pendingJoin))
+            {
+                try
+                {
+                    var lobbies = listTask.Result;
+                    if (lobbies != null)
+                    {
+                        foreach (var lobby in lobbies)
+                        {
+                            if (lobby.GetData("code") == pendingJoin)
+                            {
+                                joinedLobby = lobby.Id;
+                                break;
+                            }
+                        }
+                    }
+                }
+                catch (Exception)
+                {
+                }
+            }
+
+            hostTask = null;
+            listTask = null;
+            friendTask = null;
+            pendingJoin = null;
+        }
+
+        static void LeaveActiveLobbies()
+        {
+            leaveRequested = hostedLobby != 0 || joinedLobby != 0;
+            if (!leaveRequested)
+            {
+                return;
+            }
+
+            if (!ready)
+            {
+                return;
+            }
+
+            LeaveLobbyId(hostedLobby);
+            if (joinedLobby != 0 && joinedLobby != hostedLobby)
+            {
+                LeaveLobbyId(joinedLobby);
+            }
+        }
+
+        static void LeaveLobbyId(ulong lobbyId)
+        {
+            if (lobbyId == 0)
+            {
+                return;
+            }
+
+            try
+            {
+                var lobby = new Steamworks.Data.Lobby(lobbyId);
+                lobby.Leave();
+            }
+            catch (Exception e)
+            {
+                Debug.Log("Steam lobby leave failed: " + e.Message);
+            }
+        }
+
+        static void HookQuit()
+        {
+            if (quitHooked)
+            {
+                return;
+            }
+
+            quitHooked = true;
+            Application.quitting += Quit;
+        }
+
+        public static void BindLobbyForTest(ulong lobbyId)
+        {
+            hostedLobby = lobbyId;
+            lobbyReady = lobbyId != 0;
         }
     }
 }

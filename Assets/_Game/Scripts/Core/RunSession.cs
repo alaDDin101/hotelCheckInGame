@@ -35,6 +35,7 @@ namespace CheckoutAtDawn.Core
         public readonly List<string> Cards = new List<string>();
         public string PendingCard;
         public string[] CardOffer = new string[0];
+        public int RunSeed;
 
         void Awake()
         {
@@ -46,6 +47,10 @@ namespace CheckoutAtDawn.Core
 
             Instance = this;
             DontDestroyOnLoad(gameObject);
+            if (RunSeed == 0)
+            {
+                RunSeed = RunSeedRules.NewHostSeed();
+            }
         }
 
         public static RunSession Ensure()
@@ -108,6 +113,7 @@ namespace CheckoutAtDawn.Core
             Cards.Clear();
             PendingCard = null;
             CardOffer = new string[0];
+            RunSeed = RunSeedRules.NewHostSeed();
         }
 
         public bool HasCard(string id)

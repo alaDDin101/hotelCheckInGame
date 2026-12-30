@@ -161,7 +161,9 @@ namespace CheckoutAtDawn.Core
                 seconds = MiniJson.AsFloat(o["seconds"]),
                 arrivalWindow = MiniJson.AsFloat(o["arrivalWindow"]),
                 lastRequestAt = MiniJson.AsFloat(o["lastRequestAt"]),
-                eventAt = MiniJson.AsFloat(o["eventAt"])
+                eventAt = MiniJson.AsFloat(o["eventAt"]),
+                eventAtMin = o.ContainsKey("eventAtMin") ? MiniJson.AsFloat(o["eventAtMin"]) : MiniJson.AsFloat(o["eventAt"]),
+                eventAtMax = o.ContainsKey("eventAtMax") ? MiniJson.AsFloat(o["eventAtMax"]) : MiniJson.AsFloat(o["eventAt"])
             };
         }
 
@@ -488,6 +490,8 @@ namespace CheckoutAtDawn.Core
         public float arrivalWindow;
         public float lastRequestAt;
         public float eventAt;
+        public float eventAtMin;
+        public float eventAtMax;
     }
 
     [Serializable]

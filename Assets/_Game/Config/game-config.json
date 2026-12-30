@@ -1,5 +1,5 @@
 {
-  "night": { "seconds": 480, "arrivalWindow": 240, "lastRequestAt": 450, "eventAt": 200 },
+  "night": { "seconds": 480, "arrivalWindow": 240, "lastRequestAt": 450, "eventAt": 200, "eventAtMin": 160, "eventAtMax": 280 },
   "players": {
     "1": { "guests": [3, 4, 4, 5, 5], "rent": [110, 160, 180, 230, 240], "cooldown": 110 },
     "2": { "guests": [4, 5, 5, 6, 6], "rent": [170, 230, 260, 340, 360], "cooldown": 70 },
